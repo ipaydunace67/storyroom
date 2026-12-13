@@ -24,6 +24,8 @@ label{display:block;margin:14px 0 4px;font-weight:600}
 .hint{color:#999;font-size:13px}
 .card{background:#222;border-radius:12px;padding:12px;margin-bottom:10px}
 .sec{margin:14px 2px 6px}
+.line{display:flex;gap:8px;padding:3px 0}
+.line b{text-align:right}
 .clip{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .model{display:flex;align-items:center;gap:6px;border:2px solid transparent;margin-bottom:8px;padding:10px 12px}
 .model.sel{border-color:#d9913a}
@@ -35,7 +37,6 @@ button.star.on{color:#f0b04a}
 .ai{background:#222;color:#b9b9b9}
 .ai .q{color:#fff}
 .me{background:#8d5a68;margin-left:36px;color:#fff}
-.meta{font-size:12px;color:#777;margin:-8px 0 14px 4px}
 #composer{background:#222;border:1px solid #3a3a3a;border-radius:18px;padding:8px}
 #composer textarea{background:none;border:0;max-height:140px;resize:none;padding:2px 6px}
 #composer .row{margin-top:6px;flex-wrap:nowrap}
@@ -68,7 +69,7 @@ const input=(v,type,ph)=>el('input',{type:type||'text',placeholder:ph||'',value:
 
 /* 首頁：點遊戲就是開新局 */
 function home(){
-  const list=S.games.map(g=>el('div',{class:'card game',onclick:()=>play(g)},el('b',{},g.title),el('div',{class:'hint'},`點一下開新局 · 累計約 NT$${(g.cost*S.cfg.rate).toFixed(2)}`),
+  const list=S.games.map(g=>el('div',{class:'card game',onclick:()=>play(g)},el('b',{},g.title),el('div',{class:'hint'},`點一下開新局`),
     el('div',{class:'row'},btn(`紀錄（${(g.saves||[]).length}）`,e=>{e.stopPropagation();records(g)}),btn('設定',e=>{e.stopPropagation();edit(g)}))));
   if(!getKey())list.unshift(el('div',{class:'card'},'先到「設定」貼上 OpenRouter 金鑰才能玩。'));
   if(!S.games.length)list.push(el('div',{class:'hint'},'還沒有遊戲，按下面新增一個。'));
@@ -98,7 +99,7 @@ function rich(node,text,isUser){
 function bubble(m){const d=el('div',{class:'msg '+(m.role==='user'?'me':'ai')});rich(d,m.content,m.role==='user');return d}
 function chat(g){
   const body=[];
-  g.msgs.forEach(m=>{body.push(bubble(m));if(m.cost!=null)body.push(el('div',{class:'meta'},`${m.model} · NT$${(m.cost*S.cfg.rate).toFixed(2)}`))});
+  g.msgs.forEach(m=>{body.push(bubble(m));});
   const last=g.msgs[g.msgs.length-1];
   if(!busy&&last&&!last.open)body.push(el('div',{class:'row'},btn(last.role==='user'?'↻ 再送一次':'↻ 重新生成',()=>generate(g))));
   const ta=area('',1,'傳送訊息');ta.value=g.draft||'';ta.oninput=()=>{g.draft=ta.value;ta.style.height='auto';ta.style.height=ta.scrollHeight+'px'};
@@ -148,7 +149,7 @@ async function generate(g){
   const history=old?g.msgs.slice(0,-1):g.msgs;
   const ac=busy=new AbortController();chat(g);save();
   const main=app.querySelector('main');
-  if(old){const a=main.querySelectorAll('.msg.ai');a[a.length-1].remove();const me=main.querySelectorAll('.meta');if(old.cost!=null)me[me.length-1].remove()}
+  if(old){const a=main.querySelectorAll('.msg.ai');a[a.length-1].remove()}
   const live=el('div',{class:'msg ai'},'…');main.append(live);main.scrollTop=main.scrollHeight;
   let partial='';const model=S.cfg.model;
   try{
@@ -156,7 +157,7 @@ async function generate(g){
     if(!r.text.trim())throw new Error('模型沒有回任何內容，換個模型試試');
     if(r.use)S.use=r.use;
     if(old)g.msgs.pop();
-    g.msgs.push({role:'assistant',content:r.text,cost:r.cost,model:shortName(model)});g.cost+=r.cost;S.spent+=r.cost;
+    g.msgs.push({role:'assistant',content:r.text,cost:r.cost,model:shortName(model)});spend(g,model,r.cost,true);
     if(r.finish==='length')toast('回覆被長度上限截斷了');
   }catch(e){
     if(e.name==='AbortError'){if(partial){if(old)g.msgs.pop();g.msgs.push({role:'assistant',content:partial})}}
@@ -187,8 +188,9 @@ ${before}
 新劇情：
 ${part.map(m=>(m.role==='user'?'玩家：':'主持人：')+m.content).join('\n\n')}`;
   try{
-    const r=await call({model:S.cfg.sumModel||S.cfg.model,messages:[{role:'user',content:prompt}],max_tokens:8000});
-    g.cost+=r.cost;S.spent+=r.cost;
+    const sm=S.cfg.sumModel||S.cfg.model;
+    const r=await call({model:sm,messages:[{role:'user',content:prompt}],max_tokens:8000});
+    spend(g,sm,r.cost,false);
     const j=JSON.parse(r.text.slice(r.text.indexOf('{'),r.text.lastIndexOf('}')+1));
     if(!j.plot)throw new Error('格式不對');
     if(JSON.stringify(g.mem)!==before||g.done!==from||g.msgs.length<end||g.msgs[from]!==part[0])throw new Error('記憶在彙總途中被改過，下回再彙總');
@@ -280,6 +282,26 @@ async function picker(which,back){
   q.oninput=draw;main.replaceChildren(q,list);draw();
 }
 
+/* 花費帳本：按日期、遊戲、模型加總，刪紀錄或遊戲也保留 */
+const today=()=>new Date().toLocaleDateString('sv');
+function spend(g,model,usd,isTurn){
+  S.ledger=S.ledger||{};const d=today(),k=[d,g.id,model].join('|');
+  const e=S.ledger[k]=S.ledger[k]||{d,gid:g.id,model,usd:0,chat:0,turns:0};
+  e.game=g.title;e.usd+=usd;if(isTurn){e.chat+=usd;e.turns++}
+}
+function spending(){
+  const all=Object.values(S.ledger||{}),nt=u=>'NT$'+(u*S.cfg.rate).toFixed(2),sum=a=>a.reduce((t,e)=>t+e.usd,0);
+  const line=(a,b)=>el('div',{class:'line'},el('span',{class:'grow'},a),el('b',{},b));
+  const group=(title,key,name,val)=>{const m={};for(const e of all)(m[e[key]]=m[e[key]]||[]).push(e);
+    const rows=Object.values(m).sort((a,b)=>sum(b)-sum(a));
+    return rows.length?[el('div',{class:'hint sec'},title),el('div',{class:'card'},...rows.map(a=>line(name(a[a.length-1]),val(a))))]:[]};
+  const avg=a=>{const n=a.reduce((t,e)=>t+e.turns,0),c=a.reduce((t,e)=>t+e.chat,0);return nt(sum(a))+(n?`（${n} 回，均 ${nt(c/n)}）`:'（彙總）')};
+  screen('花費紀錄',settings,[],[
+    el('div',{class:'card'},line('今天',nt(sum(all.filter(e=>e.d===today())))),line('本月',nt(sum(all.filter(e=>e.d.slice(0,7)===today().slice(0,7))))),line('總計',nt(sum(all)))),
+    ...group('各遊戲','gid',e=>e.game,a=>nt(sum(a))),...group('各模型','model',e=>shortName(e.model),avg),
+    el('div',{class:'hint sec'},all.length?'總額包含自動彙總記憶的花費；台幣按設定的匯率換算，不含儲值手續費。':'還沒有紀錄，玩一回合就會出現。')]);
+}
+
 /* 設定 */
 function settings(){
   const k=input(getKey(),'password','sk-or-…'),rate=input(S.cfg.rate,'number'),keep=input(S.cfg.keep,'number'),len=input(S.cfg.len,'number');
@@ -290,7 +312,7 @@ function settings(){
     ...field('OpenRouter 金鑰',k,'只存在這支手機的瀏覽器，不會放進備份檔'),
     ...field('彙總記憶用的模型',btn(shortName(S.cfg.sumModel)||'跟聊天用同一個',async()=>{await keepVals();picker('sumModel',settings)}),'可以選便宜的；太便宜的可能漏細節'),
     ...field('保留最近幾則原文',keep,'越多記得越細，也越貴'),...field('每回合回覆字數',len),...field('匯率（台幣／美元）',rate,'換算顯示用，請自己對一下現在匯率'),
-    el('div',{class:'card',style:'margin-top:16px'},`累計花費約 NT$${(S.spent*S.cfg.rate).toFixed(2)}（US$${S.spent.toFixed(4)}）`),
+    el('div',{class:'row'},btn('花費紀錄',async()=>{await keepVals();spending()})),
     el('div',{class:'row'},btn('匯出備份',async()=>{const f=new File([JSON.stringify(S)],`storyroom-${new Date().toISOString().slice(0,10)}.json`,{type:'application/json'});if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}}else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click()}})),
     ...field('匯入備份',file)]);
 }
