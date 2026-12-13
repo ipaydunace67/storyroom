@@ -45,6 +45,13 @@ button.star.on{color:#f0b04a}
 input.director{margin-bottom:6px;border-color:#d9913a}
 .tools{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin:-10px 2px 10px;color:#777;font-size:13px}
 .tools button{background:none;color:#888;padding:2px 10px;font-size:16px}
+.tools button.undo{font-size:13px}
+header button{white-space:nowrap;flex:none}
+.game{padding:14px}
+.game .top{display:flex;align-items:center;gap:8px}
+.game b{font-size:18px}
+button.more{background:none;color:#999;font-size:22px;padding:4px 10px}
+.row.menu[hidden]{display:none}
 #composer #model{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 #toast{position:fixed;left:16px;right:16px;top:calc(60px + env(safe-area-inset-top));background:#444;border-radius:10px;padding:10px;display:none;z-index:9;font-size:14px}
 </style>
@@ -74,13 +81,16 @@ const input=(v,type,ph)=>el('input',{type:type||'text',placeholder:ph||'',value:
 
 /* 首頁：點遊戲就是開新局 */
 function home(){
-  const list=S.games.map(g=>el('div',{class:'card game',onclick:()=>play(g)},el('b',{},g.title),el('div',{class:'hint'},`點一下開新局`),
-    el('div',{class:'row'},btn(`紀錄（${(g.saves||[]).length}）`,e=>{e.stopPropagation();records(g)}),btn('設定',e=>{e.stopPropagation();edit(g)}))));
+  const list=S.games.map(g=>{
+    const menu=el('div',{class:'row menu',onclick:e=>e.stopPropagation()},btn('紀錄',()=>records(g)),btn('遊戲設定',()=>edit(g)));menu.hidden=true;
+    const more=btn('⋯',e=>{e.stopPropagation();menu.hidden=!menu.hidden},'more');more.setAttribute('aria-label','更多');
+    return el('div',{class:'card game',onclick:()=>play(g)},el('div',{class:'top'},el('div',{class:'grow'},el('b',{},g.title),el('div',{class:'hint'},`紀錄 ${(g.saves||[]).length} 個`)),more),menu);
+  });
   if(!getKey())list.unshift(el('div',{class:'card'},'先到「設定」貼上 OpenRouter 金鑰才能玩。'));
-  if(!S.games.length)list.push(el('div',{class:'hint'},'還沒有遊戲，按下面新增一個。'));
+  if(!S.games.length)list.push(el('div',{class:'hint'},'還沒有遊戲，按右上角「＋ 新增」。'));
   if(Date.now()-S.backupAt>7*864e5&&S.games.length)list.unshift(el('div',{class:'card'},'超過一週沒備份了，手機資料一清就全沒了。',
     el('div',{class:'row'},btn('匯出備份',async()=>{if(await exportAll())home()},'primary'),btn('明天再說',async()=>{S.backupAt=Date.now()-6*864e5;await save();home()}))));
-  screen('說書房',null,[btn('設定',settings)],[...list,el('div',{class:'row'},btn('＋ 新增遊戲',()=>edit(null),'primary'))]);
+  screen('說書房',null,[btn('＋ 新增',()=>edit(null),'primary'),btn('設定',settings)],list);
 }
 
 /* 遊戲設定 */
@@ -121,20 +131,35 @@ function flip(g,m,step){
   const i=m.vi+step;if(busy||i<0||i>=m.vers.length)return;
   m.vi=i;m.content=m.vers[i].content;m.model=m.vers[i].model;save();chat(g);
 }
+/* 收回最後一次發言：連同後面的回覆刪掉，字放回輸入框 */
+async function unsend(g,i){
+  if(busyNow())return;
+  const m=g.msgs[i];
+  if(!confirm(i<g.done?'收回這句和後面的回覆？這段已經彙總過，記憶簿要自己檢查。':'收回這句和後面的回覆？'))return;
+  const reply=g.msgs.slice(i+1).find(x=>x.dir);
+  g.draft=[m.content,(g.draft||'').trim()].filter(Boolean).join('\n');
+  if(reply)g.director=reply.dir;
+  g.msgs.length=i;g.done=Math.min(g.done,i);
+  await save();chat(g);
+  const main=app.querySelector('main'),a=main.querySelectorAll('.msg.ai');
+  hold(main,a.length?Math.max(0,a[a.length-1].offsetTop-12):0);
+}
 function chat(g){
   const prev=app.querySelector('main'),saved=prev&&prev.dataset.g===g.id?prev.scrollTop:resume?.id===g.id?resume.top:null;
   resume=null;
   const body=[];
+  const mineAt=g.msgs.map(m=>m.role).lastIndexOf('user');
   g.msgs.forEach((m,i)=>{
     const tools=el('div',{class:'tools '+m.role});
     if(!busy&&i===g.msgs.length-1&&m.vers?.length>1){const a=btn('‹',()=>flip(g,m,-1)),b=btn('›',()=>flip(g,m,1));a.setAttribute('aria-label','上一版');b.setAttribute('aria-label','下一版');tools.append(a,el('span',{},`${m.vi+1}/${m.vers.length}`),b)}
+    if(i===mineAt)tools.append(btn('↩ 收回',()=>unsend(g,i),'undo'));
     const e=btn('✎',()=>editMsg(g,i));e.setAttribute('aria-label','編輯');tools.append(e);
     if(busy)tools.style.visibility='hidden'; /* 生成中只是藏起來，版面高度不能變 */
     body.push(el('div',{},bubble(m),tools));
   });
   const last=g.msgs[g.msgs.length-1];
   if(!busy&&last&&!last.open)body.push(el('div',{class:'row'},btn(last.role==='user'?'↻ 再送一次':'↻ 重新生成',()=>generate(g))));
-  const ta=area('',1,'傳送訊息');ta.value=g.draft||'';ta.oninput=()=>{g.draft=ta.value;ta.style.height='auto';ta.style.height=ta.scrollHeight+'px'};
+  const ta=area('',1,'傳送訊息');ta.value=g.draft||'';if(ta.value)setTimeout(()=>{ta.style.height=ta.scrollHeight+'px'});ta.oninput=()=>{g.draft=ta.value;ta.style.height='auto';ta.style.height=ta.scrollHeight+'px'};
   const wrap=t=>()=>{const a=ta.selectionStart,b=ta.selectionEnd;ta.setRangeText(t[0]+ta.value.slice(a,b)+t[1],a,b,'end');ta.selectionStart=ta.selectionEnd=a===b?a+1:b+2;ta.focus();ta.oninput()};
   const send=busy?btn('■ 停止',()=>busy.abort(),'danger'):btn('送出',()=>{const v=ta.value.trim();if(!v)return;if(!ready())return;g.draft='';const l=g.msgs[g.msgs.length-1];if(l){delete l.vers;delete l.vi}g.msgs.push({role:'user',content:v});generate(g)},'primary');
   const dir=el('input',{class:'director',type:'text',placeholder:'只影響下一回合，例如：讓太監更囂張',value:g.director||''});
