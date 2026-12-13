@@ -24,6 +24,7 @@ label{display:block;margin:14px 0 4px;font-weight:600}
 .hint{color:#999;font-size:13px}
 .card{background:#222;border-radius:12px;padding:12px;margin-bottom:10px}
 .sec{margin:14px 2px 6px}
+.clip{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .model{display:flex;align-items:center;gap:6px;border:2px solid transparent;margin-bottom:8px;padding:10px 12px}
 .model.sel{border-color:#d9913a}
 .grow{flex:1;min-width:0;word-break:break-word}
@@ -103,7 +104,7 @@ function chat(g){
   const wrap=t=>()=>{const a=ta.selectionStart,b=ta.selectionEnd;ta.setRangeText(t[0]+ta.value.slice(a,b)+t[1],a,b,'end');ta.selectionStart=ta.selectionEnd=a===b?a+1:b+2;ta.focus();ta.oninput()};
   const send=busy?btn('■ 停止',()=>busy.abort(),'danger'):btn('送出',()=>{const v=ta.value.trim();if(!v)return;if(!ready())return;g.draft='';g.msgs.push({role:'user',content:v});generate(g)},'primary');
   const sel=btn(shortName(S.cfg.model)||'選模型',()=>picker('model',()=>chat(g)));sel.id='model';
-  screen(g.title,()=>{if(busy)busy.abort();home()},[btn('記憶簿',()=>memory(g))],body,el('div',{id:'composer'},ta,el('div',{class:'row'},sel,btn('（）',wrap('（）')),btn('「」',wrap('「」')),send)));
+  screen(g.title,()=>{if(busy)busy.abort();home()},[btn('存檔',()=>{if(busy)return toast('等回覆完再操作');slots(g)}),btn('記憶簿',()=>memory(g))],body,el('div',{id:'composer'},ta,el('div',{class:'row'},sel,btn('（）',wrap('（）')),btn('「」',wrap('「」')),send)));
   const main=app.querySelector('main');main.scrollTop=main.scrollHeight;
 }
 function ready(){if(busy)return false;if(!getKey()){toast('還沒填金鑰');settings();return false}if(!S.cfg.model){toast('先選模型');return false}return true}
@@ -189,7 +190,7 @@ ${part.map(m=>(m.role==='user'?'玩家：':'主持人：')+m.content).join('\n\n
     g.cost+=r.cost;S.spent+=r.cost;
     const j=JSON.parse(r.text.slice(r.text.indexOf('{'),r.text.lastIndexOf('}')+1));
     if(!j.plot)throw new Error('格式不對');
-    if(JSON.stringify(g.mem)!==before||g.done!==from||g.msgs.length<end)throw new Error('記憶在彙總途中被改過，下回再彙總');
+    if(JSON.stringify(g.mem)!==before||g.done!==from||g.msgs.length<end||g.msgs[from]!==part[0])throw new Error('記憶在彙總途中被改過，下回再彙總');
     g.prev={mem:g.mem,done:g.done};
     const s=v=>Array.isArray(v)?v.join('\n'):typeof v==='string'?v:v?JSON.stringify(v):'';
     g.mem={plot:s(j.plot),people:s(j.people),state:s(j.state),hooks:s(j.hooks)};g.done=end;
@@ -205,6 +206,29 @@ function memory(g){
     el('div',{class:'hint'},`目前 ${n} 字，沒有上限。超過最近 ${S.cfg.keep} 則的舊對話會自動彙總進來，也可以自己改。`),
     ...field('劇情大綱',f.plot),...field('人物與關係',f.people),...field('目前狀態',f.state),...field('未解伏筆',f.hooks),
     el('div',{class:'row'},btn('立刻彙總',async()=>{if(!ready())return;if(g.msgs.length-S.cfg.keep<=g.done)return toast('舊對話還不夠，不需要彙總');toast('彙總中…');await summarize(g,true);memory(g)}),g.prev?btn('還原上一版',async()=>{if(!confirm('回到上次彙總前的記憶？'))return;g.mem=g.prev.mem;g.done=g.prev.done;g.prev=null;await save();memory(g)}):null)]);
+}
+
+/* 存檔：對話和記憶簿一起存 */
+const copy=x=>JSON.parse(JSON.stringify(x));
+function snap(g,name,auto){
+  g.saves=g.saves||[];
+  g.saves.unshift({id:uid(),name,auto:!!auto,time:Date.now(),...copy({msgs:g.msgs,done:g.done,mem:g.mem,prev:g.prev})});
+  let n=0;g.saves=g.saves.filter(x=>!x.auto||++n<=3); /* 自動備份只留 3 份 */
+}
+function slots(g){
+  const when=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  const busyNow=()=>{if(busy||summing){toast('正在生成或彙總記憶，等一下再按');return true}return false};
+  const ask=def=>{const v=window.prompt('幫這個存檔取名',def);return v===null?null:v.trim()||def};
+  const card=x=>{const last=x.msgs[x.msgs.length-1];
+    return el('div',{class:'card'},el('b',{},x.name),el('div',{class:'hint'},`${when(x.time)} · ${x.msgs.length} 則`),el('div',{class:'hint clip'},last?last.content.replace(/\*\*/g,'').slice(-60):'（空的）'),
+      el('div',{class:'row'},btn('讀取',async()=>{if(busyNow()||!confirm(`讀取「${x.name}」？目前進度會先自動備份`))return;const d=copy(x);snap(g,'讀檔前自動備份',true);Object.assign(g,{msgs:d.msgs,done:d.done,mem:d.mem,prev:d.prev,draft:''});await save();chat(g)},'primary'),
+        btn('刪除',async()=>{if(!confirm(`刪除「${x.name}」？無法復原`))return;g.saves=g.saves.filter(y=>y!==x);await save();slots(g)},'danger')))};
+  const list=g.saves||[];
+  screen('存檔',()=>chat(g),[],[
+    el('div',{class:'row'},btn('存目前進度',async()=>{if(busyNow())return;const n=ask('存檔 '+when(Date.now()));if(n===null)return;snap(g,n);await save();toast('已存檔');slots(g)},'primary'),
+      btn('開新局',async()=>{if(busyNow())return;const n=ask('開新局前');if(n===null)return;snap(g,n);Object.assign(g,{msgs:[],done:0,mem:blankMem(),prev:null,draft:''});open_(g);await save();chat(g)})),
+    el('div',{class:'hint sec'},'開新局會先把目前這局存起來。平常玩會自動保存，不用特別按。'),
+    ...(list.length?list.map(card):[el('div',{class:'hint'},'還沒有存檔')])]);
 }
 
 /* 模型 */
