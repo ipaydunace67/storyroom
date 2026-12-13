@@ -95,14 +95,16 @@ function home(){
 
 /* 遊戲設定 */
 function edit(g){
-  const t=input(g?.title,'text','遊戲名稱'),p=area(g?.prompt,10,'世界觀、角色、規則，隨你寫'),sc=area(g?.scene,5,'開場的情境描述'),first=area(g?.first,3,'角色的第一句話');
+  const t=input(g?.title,'text','遊戲名稱'),p=area(g?.prompt,10,'世界觀、角色、規則，隨你寫'),sc=area(g?.scene,5,'開場的情境描述'),first=area(g?.first,3,'角色的第一句話'),len=input(g?.len??500,'number'),maxLen=input(g?.maxLen??1000,'number');
   screen(g?'遊戲設定':'新增遊戲',home,[btn('儲存',async()=>{
     if(!t.value.trim()||!p.value.trim())return toast('標題和提示詞要填');
     let x=g;if(!x){x={id:uid(),msgs:[],cost:0,done:0,mem:blankMem(),prev:null};S.games.push(x)}
-    Object.assign(x,{title:t.value.trim(),prompt:p.value,scene:sc.value,first:first.value});
+    const n=Math.max(100,Math.round(+len.value)||500);
+    Object.assign(x,{title:t.value.trim(),prompt:p.value,scene:sc.value,first:first.value,len:n,maxLen:Math.max(n,Math.round(+maxLen.value)||1000)});
     if(!x.msgs.length)open_(x);
     await save();g?home():chat(x)},'primary')],[
     ...field('標題',t),...field('提示詞',p,'沒有字數上限，但越長每回合越貴'),...field('初始情境',sc),...field('第一句話',first,'開場白改了，開新局才會生效'),
+    ...field('平常回覆字數',len,'場面簡單時 AI 可以回得更短'),...field('最多回覆字數',maxLen,'複雜場面可以寫到這麼長。字數是大概值，AI 偶爾會超過'),
     g?el('div',{class:'row'},btn('刪除遊戲',async()=>{if(!confirm('確定刪除？紀錄也會一起刪掉，無法復原'))return;S.games=S.games.filter(x=>x!==g);await save();home()},'danger')):null]);
 }
 const blankMem=()=>({plot:'',people:'',state:'',hooks:''});
@@ -185,7 +187,8 @@ function build(g,msgs,director){
 - 玩家輸入中，括號內是動作或旁白，「」內是說出口的話。
 - 回覆前先核對記憶與最近劇情：時間、地點、在場人物、傷勢、物品、稱謂必須一致。
 - NPC 只知道他有機會知道的事。
-- 對白用「」。每回合約 ${S.cfg.len} 字，停在玩家可以反應的地方。
+- 對白用「」。停在玩家可以反應的地方。
+- 回覆長度：平常約 ${g.len} 字，最多不超過 ${g.maxLen} 字。簡單的問答或小動作可以更短，不要為了湊字數重複描寫或硬塞內容；打鬥、揭密、重要轉折等複雜場面才寫長。
 
 以下是這個遊戲的設定：
 ${g.prompt}`;
@@ -225,7 +228,7 @@ async function generate(g){
   hold(main,Math.max(0,old?Math.min(was,live.offsetTop-12):mine.length?mine[mine.length-1].offsetTop-12:0));
   let partial='';const model=S.cfg.model;
   try{
-    const r=await call({model,messages:build(g,history,director),max_tokens:4000},ac.signal,t=>{partial=t;live.replaceChildren();rich(live,t,false);main.onscroll()});
+    const r=await call({model,messages:build(g,history,director),max_tokens:Math.max(4000,g.maxLen*3)},ac.signal,t=>{partial=t;live.replaceChildren();rich(live,t,false);main.onscroll()});
     if(!r.text.trim())throw new Error('模型沒有回任何內容，換個模型試試');
     if(r.use)S.use=r.use;
     add({role:'assistant',content:r.text,model:shortName(model)});g.director='';spend(g,model,r.cost,true);
@@ -295,7 +298,7 @@ async function exportAll(){
   if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){return false}}else el('a',{href:URL.createObjectURL(f),download:f.name}).click();
   S.backupAt=Date.now();await save();return true;
 }
-function migrate(){S.backupAt=S.backupAt||Date.now();for(const g of S.games){g.saves=g.saves||[];if(g.cur===undefined)g.cur=played(g)?record(g,'原本的進度').id:null}}
+function migrate(){S.backupAt=S.backupAt||Date.now();for(const g of S.games){g.len=g.len||S.cfg.len||500;g.maxLen=g.maxLen||(g.len<1000?1000:g.len*2);g.saves=g.saves||[];if(g.cur===undefined)g.cur=played(g)?record(g,'原本的進度').id:null}}
 const when=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const busyNow=()=>{if(busy){toast('等回覆完再操作');return true}return false};
 const askName=def=>{const v=window.prompt('幫這個紀錄取名',def);return v===null?null:v.trim()||def};
@@ -380,14 +383,14 @@ function spending(){
 
 /* 設定 */
 function settings(){
-  const k=input(getKey(),'password','sk-or-…'),rate=input(S.cfg.rate,'number'),keep=input(S.cfg.keep,'number'),len=input(S.cfg.len,'number');
-  const keepVals=()=>{try{localStorage.setItem('orkey',k.value.trim())}catch(e){toast('金鑰存不起來，是不是開了私密瀏覽？')}S.cfg.rate=+rate.value||32;S.cfg.keep=Math.max(4,Math.round(+keep.value)||12);S.cfg.len=Math.max(100,+len.value||500);return save()};
+  const k=input(getKey(),'password','sk-or-…'),rate=input(S.cfg.rate,'number'),keep=input(S.cfg.keep,'number');
+  const keepVals=()=>{try{localStorage.setItem('orkey',k.value.trim())}catch(e){toast('金鑰存不起來，是不是開了私密瀏覽？')}S.cfg.rate=+rate.value||32;S.cfg.keep=Math.max(4,Math.round(+keep.value)||12);return save()};
   const file=el('input',{type:'file',accept:'.json,application/json'});
   file.onchange=async()=>{try{const j=JSON.parse(await file.files[0].text());if(!Array.isArray(j.games)||!j.cfg)throw 0;if(!confirm('匯入會蓋掉目前所有遊戲，確定？'))return;S=j;migrate();await save();home()}catch(e){toast('這不是備份檔')}};
   screen('設定',home,[btn('儲存',async()=>{await keepVals();toast('已儲存');home()},'primary')],[
     ...field('OpenRouter 金鑰',k,'只存在這支手機的瀏覽器，不會放進備份檔'),
     ...field('彙總記憶用的模型',btn(shortName(S.cfg.sumModel)||'跟聊天用同一個',async()=>{await keepVals();picker('sumModel',settings)}),'可以選便宜的；太便宜的可能漏細節'),
-    ...field('保留最近幾則原文',keep,'越多記得越細，也越貴'),...field('每回合回覆字數',len),...field('匯率（台幣／美元）',rate,'換算顯示用，請自己對一下現在匯率'),
+    ...field('保留最近幾則原文',keep,'越多記得越細，也越貴'),...field('匯率（台幣／美元）',rate,'換算顯示用，請自己對一下現在匯率'),
     el('div',{class:'row'},btn('花費紀錄',async()=>{await keepVals();spending()})),
     el('div',{class:'row'},btn('匯出備份',exportAll)),
     ...field('匯入備份',file)]);
