@@ -13,8 +13,8 @@ html,body{height:100%;background:#151515;color:#eee;font:16px/1.7 -apple-system,
 #app{height:100dvh;display:flex;flex-direction:column;max-width:640px;margin:0 auto;padding-top:env(safe-area-inset-top)}
 header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #2a2a2a}
 header h1{flex:1;font-size:18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-main{flex:1;overflow-y:auto;padding:12px;-webkit-overflow-scrolling:touch}
-footer{padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #2a2a2a}
+main{position:relative;flex:1;overflow-y:auto;padding:12px;-webkit-overflow-scrolling:touch}
+footer{position:relative;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #2a2a2a}
 button,select{font:inherit;color:#eee;background:#2c2c2c;border:0;border-radius:18px;padding:5px 14px}
 button.primary{background:#d9913a;color:#111;font-weight:600}
 button.danger{color:#ff7b7b}
@@ -24,6 +24,7 @@ label{display:block;margin:14px 0 4px;font-weight:600}
 .hint{color:#999;font-size:13px}
 .card{background:#222;border-radius:12px;padding:12px;margin-bottom:10px}
 .sec{margin:14px 2px 6px}
+button.down{position:absolute;right:12px;top:-48px;width:40px;height:40px;padding:0;border-radius:50%;border:1px solid #444}
 .line{display:flex;gap:8px;padding:3px 0}
 .line b{text-align:right}
 .clip{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -97,7 +98,10 @@ function rich(node,text,isUser){
   text.split(/\*\*([^\n]+?)\*\*/).forEach((x,i)=>{if(i%2){const h=el('b',{});quotes(h,x);node.append(h)}else quotes(node,x)});
 }
 function bubble(m){const d=el('div',{class:'msg '+(m.role==='user'?'me':'ai')});rich(d,m.content,m.role==='user');return d}
+/* 捲動：畫面不自己動。底部墊一塊空白，讓重畫前後停在同一個位置 */
+function hold(main,top){const sp=main.querySelector('.spacer');sp.style.height='0px';sp.style.height=Math.max(0,top+main.clientHeight-sp.offsetTop-12)+'px';main.scrollTop=top;main.onscroll()}
 function chat(g){
+  const prev=app.querySelector('main'),saved=prev&&prev.dataset.g===g.id?prev.scrollTop:null;
   const body=[];
   g.msgs.forEach(m=>{body.push(bubble(m));});
   const last=g.msgs[g.msgs.length-1];
@@ -107,7 +111,12 @@ function chat(g){
   const send=busy?btn('■ 停止',()=>busy.abort(),'danger'):btn('送出',()=>{const v=ta.value.trim();if(!v)return;if(!ready())return;g.draft='';g.msgs.push({role:'user',content:v});generate(g)},'primary');
   const sel=btn(shortName(S.cfg.model)||'選模型',()=>picker('model',()=>chat(g)));sel.id='model';
   screen(g.title,()=>{if(busy)busy.abort();home()},[btn(g.cur?'另存':'存檔',()=>keep(g)),btn('記憶簿',()=>memory(g))],body,el('div',{id:'composer'},ta,el('div',{class:'row'},sel,btn('（）',wrap('（）')),btn('「」',wrap('「」')),send)));
-  const main=app.querySelector('main');main.scrollTop=main.scrollHeight;
+  const main=app.querySelector('main'),sp=el('div',{class:'spacer'});main.append(sp);main.dataset.g=g.id;
+  const end=()=>Math.max(0,sp.offsetTop+12-main.clientHeight);
+  const down=btn('↓',()=>main.scrollTo({top:end(),behavior:'smooth'}),'down');down.setAttribute('aria-label','跳到最新');app.querySelector('footer').append(down);
+  main.onscroll=()=>{down.hidden=main.scrollTop>=end()-40};
+  const ai=main.querySelectorAll('.msg.ai');
+  hold(main,saved??(ai.length?Math.max(0,ai[ai.length-1].offsetTop-12):0));
 }
 function ready(){if(busy)return false;if(!getKey()){toast('還沒填金鑰');settings();return false}if(!S.cfg.model){toast('先選模型');return false}return true}
 
@@ -148,12 +157,15 @@ async function generate(g){
   const last=g.msgs[g.msgs.length-1];const old=last?.role==='assistant'&&!last.open?last:null;
   const history=old?g.msgs.slice(0,-1):g.msgs;
   const ac=busy=new AbortController();chat(g);save();
-  const main=app.querySelector('main');
+  const main=app.querySelector('main'),was=main.scrollTop;
   if(old){const a=main.querySelectorAll('.msg.ai');a[a.length-1].remove()}
-  const live=el('div',{class:'msg ai'},'…');main.append(live);main.scrollTop=main.scrollHeight;
+  const live=el('div',{class:'msg ai'},'…');main.querySelector('.spacer').before(live);
+  /* 送出：停在你剛打的那句；重新生成：停在原地，但不超過新回覆開頭 */
+  const mine=main.querySelectorAll('.msg.me');
+  hold(main,Math.max(0,old?Math.min(was,live.offsetTop-12):mine.length?mine[mine.length-1].offsetTop-12:0));
   let partial='';const model=S.cfg.model;
   try{
-    const r=await call({model,messages:build(g,history),max_tokens:4000},ac.signal,t=>{partial=t;live.replaceChildren();rich(live,t,false)});
+    const r=await call({model,messages:build(g,history),max_tokens:4000},ac.signal,t=>{partial=t;live.replaceChildren();rich(live,t,false);main.onscroll()});
     if(!r.text.trim())throw new Error('模型沒有回任何內容，換個模型試試');
     if(r.use)S.use=r.use;
     if(old)g.msgs.pop();
