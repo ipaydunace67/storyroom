@@ -56,7 +56,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 /* 儲存 */
 let dbp=new Promise((ok,no)=>{const r=indexedDB.open('storyroom',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function load(){try{const db=await dbp;const v=await new Promise((ok,no)=>{const r=db.transaction('kv').objectStore('kv').get('state');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});if(v){S=v;}}catch(e){toast('讀取存檔失敗：'+e.message)}}
-async function save(){try{const db=await dbp;await new Promise((ok,no)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(JSON.parse(JSON.stringify(S)),'state');t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)})}catch(e){toast('存檔失敗！請先匯出備份')}}
+async function save(){S.games.forEach(sync);try{const db=await dbp;await new Promise((ok,no)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(JSON.parse(JSON.stringify(S)),'state');t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)})}catch(e){toast('存檔失敗！請先匯出備份')}}
 
 function el(tag,attr={},...kids){const e=document.createElement(tag);for(const k in attr){if(k.startsWith('on'))e[k]=attr[k];else if(k==='class')e.className=attr[k];else if(k==='value')continue;else e.setAttribute(k,attr[k])}e.append(...kids.filter(x=>x!=null));if('value'in attr)e.value=attr.value;return e}
 const btn=(t,fn,c)=>el('button',{onclick:fn,class:c||''},t);
@@ -66,9 +66,10 @@ const field=(label,node,hint)=>[el('label',{},label),node,hint?el('div',{class:'
 const area=(v,rows,ph)=>el('textarea',{rows,placeholder:ph||'',value:v||''});
 const input=(v,type,ph)=>el('input',{type:type||'text',placeholder:ph||'',value:v??''});
 
-/* 首頁 */
+/* 首頁：點遊戲就是開新局 */
 function home(){
-  const list=S.games.map(g=>el('div',{class:'card'},el('b',{},g.title),el('div',{class:'hint'},`${g.msgs.length} 則訊息，累計約 NT$${(g.cost*S.cfg.rate).toFixed(2)}`),el('div',{class:'row'},btn('繼續玩',()=>chat(g),'primary'),btn('設定',()=>edit(g)))));
+  const list=S.games.map(g=>el('div',{class:'card game',onclick:()=>play(g)},el('b',{},g.title),el('div',{class:'hint'},`點一下開新局 · 累計約 NT$${(g.cost*S.cfg.rate).toFixed(2)}`),
+    el('div',{class:'row'},btn(`紀錄（${(g.saves||[]).length}）`,e=>{e.stopPropagation();records(g)}),btn('設定',e=>{e.stopPropagation();edit(g)}))));
   if(!getKey())list.unshift(el('div',{class:'card'},'先到「設定」貼上 OpenRouter 金鑰才能玩。'));
   if(!S.games.length)list.push(el('div',{class:'hint'},'還沒有遊戲，按下面新增一個。'));
   screen('說書房',null,[btn('設定',settings)],[...list,el('div',{class:'row'},btn('＋ 新增遊戲',()=>edit(null),'primary'))]);
@@ -82,9 +83,9 @@ function edit(g){
     let x=g;if(!x){x={id:uid(),msgs:[],cost:0,done:0,mem:blankMem(),prev:null};S.games.push(x)}
     Object.assign(x,{title:t.value.trim(),prompt:p.value,scene:sc.value,first:first.value});
     if(!x.msgs.length)open_(x);
-    await save();chat(x)},'primary')],[
-    ...field('標題',t),...field('提示詞',p,'沒有字數上限，但越長每回合越貴'),...field('初始情境',sc),...field('第一句話',first,'開場白改了，要「重新開始」才會生效'),
-    g?el('div',{class:'row'},btn('重新開始',async()=>{if(!confirm('清掉這個遊戲的對話和記憶？'))return;Object.assign(g,{msgs:[],done:0,mem:blankMem(),prev:null,cost:0});open_(g);await save();chat(g)},'danger'),btn('刪除遊戲',async()=>{if(!confirm('確定刪除？無法復原'))return;S.games=S.games.filter(x=>x!==g);await save();home()},'danger')):null]);
+    await save();g?home():chat(x)},'primary')],[
+    ...field('標題',t),...field('提示詞',p,'沒有字數上限，但越長每回合越貴'),...field('初始情境',sc),...field('第一句話',first,'開場白改了，開新局才會生效'),
+    g?el('div',{class:'row'},btn('刪除遊戲',async()=>{if(!confirm('確定刪除？紀錄也會一起刪掉，無法復原'))return;S.games=S.games.filter(x=>x!==g);await save();home()},'danger')):null]);
 }
 const blankMem=()=>({plot:'',people:'',state:'',hooks:''});
 function open_(g){const s=[g.scene,g.first].map(x=>(x||'').trim()).filter(Boolean).join('\n\n');if(s)g.msgs.push({role:'assistant',content:s,open:true})}
@@ -104,7 +105,7 @@ function chat(g){
   const wrap=t=>()=>{const a=ta.selectionStart,b=ta.selectionEnd;ta.setRangeText(t[0]+ta.value.slice(a,b)+t[1],a,b,'end');ta.selectionStart=ta.selectionEnd=a===b?a+1:b+2;ta.focus();ta.oninput()};
   const send=busy?btn('■ 停止',()=>busy.abort(),'danger'):btn('送出',()=>{const v=ta.value.trim();if(!v)return;if(!ready())return;g.draft='';g.msgs.push({role:'user',content:v});generate(g)},'primary');
   const sel=btn(shortName(S.cfg.model)||'選模型',()=>picker('model',()=>chat(g)));sel.id='model';
-  screen(g.title,()=>{if(busy)busy.abort();home()},[btn('存檔',()=>{if(busy)return toast('等回覆完再操作');slots(g)}),btn('記憶簿',()=>memory(g))],body,el('div',{id:'composer'},ta,el('div',{class:'row'},sel,btn('（）',wrap('（）')),btn('「」',wrap('「」')),send)));
+  screen(g.title,()=>{if(busy)busy.abort();home()},[btn(g.cur?'另存':'存檔',()=>keep(g)),btn('記憶簿',()=>memory(g))],body,el('div',{id:'composer'},ta,el('div',{class:'row'},sel,btn('（）',wrap('（）')),btn('「」',wrap('「」')),send)));
   const main=app.querySelector('main');main.scrollTop=main.scrollHeight;
 }
 function ready(){if(busy)return false;if(!getKey()){toast('還沒填金鑰');settings();return false}if(!S.cfg.model){toast('先選模型');return false}return true}
@@ -208,27 +209,44 @@ function memory(g){
     el('div',{class:'row'},btn('立刻彙總',async()=>{if(!ready())return;if(g.msgs.length-S.cfg.keep<=g.done)return toast('舊對話還不夠，不需要彙總');toast('彙總中…');await summarize(g,true);memory(g)}),g.prev?btn('還原上一版',async()=>{if(!confirm('回到上次彙總前的記憶？'))return;g.mem=g.prev.mem;g.done=g.prev.done;g.prev=null;await save();memory(g)}):null)]);
 }
 
-/* 存檔：對話和記憶簿一起存 */
+/* 紀錄：只有按過存檔的才留著；g.cur 是目前這局對應的紀錄，之後自動更新 */
 const copy=x=>JSON.parse(JSON.stringify(x));
-function snap(g,name,auto){
-  g.saves=g.saves||[];
-  g.saves.unshift({id:uid(),name,auto:!!auto,time:Date.now(),...copy({msgs:g.msgs,done:g.done,mem:g.mem,prev:g.prev})});
-  let n=0;g.saves=g.saves.filter(x=>!x.auto||++n<=3); /* 自動備份只留 3 份 */
+const pick=g=>copy({msgs:g.msgs,done:g.done,mem:g.mem,prev:g.prev});
+const played=x=>!!x&&x.msgs.some(m=>m.role==='user');
+const use=(g,d,cur)=>Object.assign(g,copy({msgs:d.msgs,done:d.done,mem:d.mem,prev:d.prev}),{cur,draft:''});
+function sync(g){const r=g.cur&&(g.saves||[]).find(x=>x.id===g.cur);if(!r)return;
+  const d=pick(g);if(JSON.stringify(d)!==JSON.stringify({msgs:r.msgs,done:r.done,mem:r.mem,prev:r.prev}))Object.assign(r,d,{time:Date.now()})}
+function record(g,name){g.saves=g.saves||[];const r={id:uid(),name,time:Date.now(),...pick(g)};g.saves.unshift(r);return r}
+function migrate(){for(const g of S.games){g.saves=g.saves||[];if(g.cur===undefined)g.cur=played(g)?record(g,'原本的進度').id:null}}
+const when=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+const busyNow=()=>{if(busy){toast('等回覆完再操作');return true}return false};
+const askName=def=>{const v=window.prompt('幫這個紀錄取名',def);return v===null?null:v.trim()||def};
+
+async function fresh(g){Object.assign(g,{msgs:[],done:0,mem:blankMem(),prev:null,cur:null,stash:null,draft:''});open_(g);await save();chat(g)}
+/* 沒存的那一局暫留一份，開新局前先問 */
+function play(g){
+  if(busyNow())return;
+  const left=!g.cur&&played(g)?pick(g):g.stash;
+  if(!left)return fresh(g);
+  const last=left.msgs[left.msgs.length-1];
+  screen(g.title,home,[],[el('div',{class:'card'},el('b',{},'上一局還沒存'),el('div',{class:'hint clip'},last.content.replace(/\*\*/g,'').slice(-60)),
+    el('div',{class:'row'},btn('繼續上一局',async()=>{use(g,left,null);g.stash=null;await save();chat(g)},'primary'),btn('開新局（丟掉上一局）',()=>fresh(g),'danger')))]);
 }
-function slots(g){
-  const when=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
-  const busyNow=()=>{if(busy||summing){toast('正在生成或彙總記憶，等一下再按');return true}return false};
-  const ask=def=>{const v=window.prompt('幫這個存檔取名',def);return v===null?null:v.trim()||def};
-  const card=x=>{const last=x.msgs[x.msgs.length-1];
-    return el('div',{class:'card'},el('b',{},x.name),el('div',{class:'hint'},`${when(x.time)} · ${x.msgs.length} 則`),el('div',{class:'hint clip'},last?last.content.replace(/\*\*/g,'').slice(-60):'（空的）'),
-      el('div',{class:'row'},btn('讀取',async()=>{if(busyNow()||!confirm(`讀取「${x.name}」？目前進度會先自動備份`))return;const d=copy(x);snap(g,'讀檔前自動備份',true);Object.assign(g,{msgs:d.msgs,done:d.done,mem:d.mem,prev:d.prev,draft:''});await save();chat(g)},'primary'),
-        btn('刪除',async()=>{if(!confirm(`刪除「${x.name}」？無法復原`))return;g.saves=g.saves.filter(y=>y!==x);await save();slots(g)},'danger')))};
-  const list=g.saves||[];
-  screen('存檔',()=>chat(g),[],[
-    el('div',{class:'row'},btn('存目前進度',async()=>{if(busyNow())return;const n=ask('存檔 '+when(Date.now()));if(n===null)return;snap(g,n);await save();toast('已存檔');slots(g)},'primary'),
-      btn('開新局',async()=>{if(busyNow())return;const n=ask('開新局前');if(n===null)return;snap(g,n);Object.assign(g,{msgs:[],done:0,mem:blankMem(),prev:null,draft:''});open_(g);await save();chat(g)})),
-    el('div',{class:'hint sec'},'開新局會先把目前這局存起來。平常玩會自動保存，不用特別按。'),
-    ...(list.length?list.map(card):[el('div',{class:'hint'},'還沒有存檔')])]);
+async function keep(g){
+  if(busyNow())return;
+  const copying=!!g.cur,n=askName((copying?'另存 ':'紀錄 ')+when(Date.now()));if(n===null)return;
+  const r=record(g,n);if(!copying)g.cur=r.id;
+  await save();toast(copying?'另存了一份':'已存檔，之後會自動更新');chat(g);
+}
+function records(g){
+  const list=[...(g.saves||[])].sort((a,b)=>b.time-a.time);
+  const row=r=>{const last=r.msgs[r.msgs.length-1];
+    const small=(t,label,fn)=>{const x=btn(t,e=>{e.stopPropagation();fn()},'star');x.setAttribute('aria-label',label);return x};
+    return el('div',{class:'card model',onclick:async()=>{if(busyNow())return;if(!g.cur&&played(g))g.stash=pick(g);use(g,r,r.id);await save();chat(g)}},
+      el('div',{class:'grow'},el('b',{},r.name),el('div',{class:'hint clip'},last?last.content.replace(/\*\*/g,'').slice(-60):'（空的）'),el('div',{class:'hint'},when(r.time))),
+      small('✎','改名',async()=>{const n=askName(r.name);if(n===null)return;r.name=n;await save();records(g)}),
+      small('✕','刪除',async()=>{if(!confirm(`刪除「${r.name}」？無法復原`))return;g.saves=g.saves.filter(x=>x!==r);if(g.cur===r.id)Object.assign(g,{msgs:[],done:0,mem:blankMem(),prev:null,cur:null,draft:''});await save();records(g)}))};
+  screen(g.title+'的紀錄',home,[],list.length?list.map(row):[el('div',{class:'hint'},'還沒有紀錄。玩的時候按右上角「存檔」就會出現在這裡。')]);
 }
 
 /* 模型 */
@@ -267,7 +285,7 @@ function settings(){
   const k=input(getKey(),'password','sk-or-…'),rate=input(S.cfg.rate,'number'),keep=input(S.cfg.keep,'number'),len=input(S.cfg.len,'number');
   const keepVals=()=>{try{localStorage.setItem('orkey',k.value.trim())}catch(e){toast('金鑰存不起來，是不是開了私密瀏覽？')}S.cfg.rate=+rate.value||32;S.cfg.keep=Math.max(4,Math.round(+keep.value)||12);S.cfg.len=Math.max(100,+len.value||500);return save()};
   const file=el('input',{type:'file',accept:'.json,application/json'});
-  file.onchange=async()=>{try{const j=JSON.parse(await file.files[0].text());if(!Array.isArray(j.games)||!j.cfg)throw 0;if(!confirm('匯入會蓋掉目前所有遊戲，確定？'))return;S=j;await save();home()}catch(e){toast('這不是備份檔')}};
+  file.onchange=async()=>{try{const j=JSON.parse(await file.files[0].text());if(!Array.isArray(j.games)||!j.cfg)throw 0;if(!confirm('匯入會蓋掉目前所有遊戲，確定？'))return;S=j;migrate();await save();home()}catch(e){toast('這不是備份檔')}};
   screen('設定',home,[btn('儲存',async()=>{await keepVals();toast('已儲存');home()},'primary')],[
     ...field('OpenRouter 金鑰',k,'只存在這支手機的瀏覽器，不會放進備份檔'),
     ...field('彙總記憶用的模型',btn(shortName(S.cfg.sumModel)||'跟聊天用同一個',async()=>{await keepVals();picker('sumModel',settings)}),'可以選便宜的；太便宜的可能漏細節'),
@@ -277,7 +295,7 @@ function settings(){
     ...field('匯入備份',file)]);
 }
 
-load().then(home);
+load().then(async()=>{migrate();await save();home()});
 navigator.storage?.persist?.();
 </script>
 </body>
