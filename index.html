@@ -23,6 +23,12 @@ textarea{resize:vertical}
 label{display:block;margin:14px 0 4px;font-weight:600}
 .hint{color:#999;font-size:13px}
 .card{background:#222;border-radius:12px;padding:12px;margin-bottom:10px}
+.sec{margin:14px 2px 6px}
+.model{display:flex;align-items:center;gap:6px;border:2px solid transparent;margin-bottom:8px;padding:10px 12px}
+.model.sel{border-color:#d9913a}
+.grow{flex:1;min-width:0;word-break:break-word}
+button.star{background:none;font-size:20px;padding:4px 8px;color:#888}
+button.star.on{color:#f0b04a}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
 .msg{border-radius:12px;padding:12px 14px;margin-bottom:12px;white-space:pre-wrap;word-break:break-word}
 .ai{background:#222;color:#b9b9b9}
@@ -84,7 +90,8 @@ function open_(g){const s=[g.scene,g.first].map(x=>(x||'').trim()).filter(Boolea
 
 /* 聊天 */
 function rich(node,text,isUser){
-  text.split(isUser?/(（[^）]*）|\([^)]*\))/:/(「[^」]*」|『[^』]*』)/).forEach((s,i)=>node.append(i%2?el(isUser?'b':'span',{class:'q'},s):s));
+  const quotes=(n,t)=>t.split(isUser?/(（[^）]*）|\([^)]*\))/:/(「[^」]*」|『[^』]*』)/).forEach((x,i)=>n.append(i%2?el(isUser?'b':'span',{class:'q'},x):x));
+  text.split(/\*\*([^\n]+?)\*\*/).forEach((x,i)=>{if(i%2){const h=el('b',{});quotes(h,x);node.append(h)}else quotes(node,x)});
 }
 function bubble(m){const d=el('div',{class:'msg '+(m.role==='user'?'me':'ai')});rich(d,m.content,m.role==='user');return d}
 function chat(g){
@@ -126,11 +133,11 @@ ${g.prompt}`;
 async function call(body,signal,onText){
   const r=await fetch(API+'/chat/completions',{method:'POST',signal,headers:{Authorization:'Bearer '+getKey(),'Content-Type':'application/json','X-Title':'storyroom'},body:JSON.stringify({...body,stream:true,usage:{include:true}})});
   if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}throw new Error(({401:'金鑰無效',402:'餘額不足或超過金鑰上限',429:'太頻繁，等一下再試'}[r.status]||'錯誤 '+r.status)+(m?'：'+m:''))}
-  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='',cost=0,finish='';
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='',cost=0,finish='',use=null;
   for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
     for(const l of lines){if(!l.startsWith('data:'))continue;const d=l.slice(5).trim();if(d==='[DONE]')continue;let j;try{j=JSON.parse(d)}catch(e){continue}
-      if(j.error)throw new Error(j.error.message);if(j.usage?.cost!=null)cost=j.usage.cost;const c=j.choices?.[0];if(c?.finish_reason)finish=c.finish_reason;if(c?.delta?.content){text+=c.delta.content;onText&&onText(text)}}}
-  return{text,cost,finish};
+      if(j.error)throw new Error(j.error.message);if(j.usage?.cost!=null)cost=j.usage.cost;if(j.usage?.prompt_tokens)use={p:j.usage.prompt_tokens,c:j.usage.completion_tokens||0};const c=j.choices?.[0];if(c?.finish_reason)finish=c.finish_reason;if(c?.delta?.content){text+=c.delta.content;onText&&onText(text)}}}
+  return{text,cost,finish,use};
 }
 
 async function generate(g){
@@ -143,8 +150,9 @@ async function generate(g){
   const live=el('div',{class:'msg ai'},'…');main.append(live);main.scrollTop=main.scrollHeight;
   let partial='';const model=S.cfg.model;
   try{
-    const r=await call({model,messages:build(g,history),max_tokens:4000},ac.signal,t=>{partial=t;live.textContent=t});
+    const r=await call({model,messages:build(g,history),max_tokens:4000},ac.signal,t=>{partial=t;live.replaceChildren();rich(live,t,false)});
     if(!r.text.trim())throw new Error('模型沒有回任何內容，換個模型試試');
+    if(r.use)S.use=r.use;
     if(old)g.msgs.pop();
     g.msgs.push({role:'assistant',content:r.text,cost:r.cost,model:shortName(model)});g.cost+=r.cost;S.spent+=r.cost;
     if(r.finish==='length')toast('回覆被長度上限截斷了');
@@ -203,15 +211,30 @@ function memory(g){
 function shortName(id){return id?id.split('/').pop():''}
 async function getModels(){if(models.length)return;const r=await fetch(API+'/models');if(!r.ok)throw new Error('模型清單讀取失敗');models=(await r.json()).data}
 const FAMILIES=[/^anthropic\/claude-opus[\d.-]*$/,/^anthropic\/claude-sonnet[\d.-]*$/,/^anthropic\/claude-haiku[\d.-]*$/,/^google\/gemini-[\d.]+-pro(-preview)?$/,/^google\/gemini-[\d.]+-flash(-preview)?$/,/^openai\/gpt-[\d.]+(-[a-z]+)?$/,/^deepseek\/deepseek-(chat|v)[\w.-]*$/];
-/* 粗估：輸入 8000 token、輸出 800 token */
-function estimate(m){const p=+m.pricing?.prompt,c=+m.pricing?.completion;return p>=0&&c>=0?`約 NT$${((p*8000+c*800)*S.cfg.rate).toFixed(2)}／回合`:''}
+/* 近 12 個月、只出文字、排除免費版與寫程式專用 */
+function usable(m){const out=m.architecture?.output_modalities;return m.created*1000>Date.now()-365*864e5&&(!out||(out.length===1&&out[0]==='text'))&&!/:free|image|audio|codex|coder|[-\/]code/.test(m.id)&&+m.pricing?.prompt>=0&&+m.pricing?.completion>=0}
+/* 用上一回合的實際字量估價（沒玩過就先假設），不含快取折扣 */
+function price(m){const u=S.use||{p:8000,c:800};return(+m.pricing.prompt*u.p+ +m.pricing.completion*u.c)*S.cfg.rate}
 async function picker(which,back){
+  S.cfg.fav=S.cfg.fav||[];S.cfg.notes=S.cfg.notes||{};
   const main=el('div',{},'讀取中…');screen(which==='model'?'選擇模型':'彙總用模型',back,[],[main]);
   try{await getModels()}catch(e){main.textContent=e.message;return}
-  const rec=[];for(const re of FAMILIES){const x=models.filter(m=>re.test(m.id)&&!/:free|image|audio|codex/.test(m.id)).sort((a,b)=>b.created-a.created)[0];if(x)rec.push(x)}
-  const q=input('','search','搜尋全部模型，例如 claude、qwen');const list=el('div');
-  const draw=()=>{const k=q.value.trim().toLowerCase();const arr=k?models.filter(m=>(m.id+m.name).toLowerCase().includes(k)).slice(0,40):rec;
-    list.replaceChildren(el('div',{class:'hint'},k?'搜尋結果':'常用（每一系列最新的一個）。價格是粗估，實際看聊天畫面'),...arr.map(m=>el('div',{class:'card',onclick:async()=>{S.cfg[which]=m.id;await save();back()}},el('b',{},(S.cfg[which]===m.id?'● ':'')+m.name),el('div',{class:'hint'},estimate(m)))))};
+  const q=input('','search','搜尋模型，例如 claude、gemini');const list=el('div');let all=false;
+  const card=m=>{const fav=S.cfg.fav.includes(m.id),note=S.cfg.notes[m.id];
+    const star=btn(fav?'★':'☆',async e=>{e.stopPropagation();S.cfg.fav=fav?S.cfg.fav.filter(x=>x!==m.id):[...S.cfg.fav,m.id];await save();draw()},'star'+(fav?' on':''));
+    star.setAttribute('aria-label',fav?'取消收藏':'收藏');
+    const memo=fav?btn('✎',async e=>{e.stopPropagation();const v=window.prompt('這個模型的備註',note||'');if(v===null)return;S.cfg.notes[m.id]=v.trim();await save();draw()},'star'):null;
+    if(memo)memo.setAttribute('aria-label','改備註');
+    return el('div',{class:'card model'+(S.cfg[which]===m.id?' sel':''),onclick:async()=>{S.cfg[which]=m.id;await save();back()}},
+      el('div',{class:'grow'},el('b',{},m.name.replace(/^[^:]+: /,'')),el('div',{class:'hint'},`約 NT$${price(m).toFixed(2)}／回合${note?' · '+note:''}`)),memo,star)};
+  const section=(title,arr)=>arr.length?[el('div',{class:'hint sec'},title),...arr.map(card)]:[];
+  const byPrice=a=>a.sort((x,y)=>price(x)-price(y));
+  const draw=()=>{const k=q.value.trim().toLowerCase(),ok=models.filter(usable);
+    if(k){const hit=byPrice(ok.filter(m=>(m.id+m.name).toLowerCase().includes(k)));list.replaceChildren(...(hit.length?section('搜尋結果（價格低到高）',hit.slice(0,60)):[el('div',{class:'hint sec'},'找不到，可能是超過一年的舊模型')]));return}
+    const favs=byPrice(models.filter(m=>S.cfg.fav.includes(m.id)));
+    const rec=[];for(const re of FAMILIES){const x=ok.filter(m=>re.test(m.id)).sort((a,b)=>b.created-a.created)[0];if(x&&!S.cfg.fav.includes(x.id))rec.push(x)}
+    const rest=byPrice(ok.filter(m=>!S.cfg.fav.includes(m.id)&&!rec.includes(m)));
+    list.replaceChildren(...(favs.length?section('我的常用',favs):[el('div',{class:'hint sec'},'按 ☆ 可以把模型收藏到最上面')]),...section('推薦（價格低到高）',byPrice(rec)),...(all?section('其他（價格低到高）',rest):[btn(`顯示其他 ${rest.length} 個模型`,()=>{all=true;draw()})]))};
   q.oninput=draw;main.replaceChildren(q,list);draw();
 }
 
