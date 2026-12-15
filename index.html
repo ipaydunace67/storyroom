@@ -413,7 +413,7 @@ function shortName(id){return id?id.split('/').pop():''}
 async function getModels(){if(models.length)return;const r=await fetch(API+'/models');if(!r.ok)throw new Error('模型清單讀取失敗');models=(await r.json()).data}
 const FAMILIES=[/^anthropic\/claude-opus[\d.-]*$/,/^anthropic\/claude-sonnet[\d.-]*$/,/^anthropic\/claude-haiku[\d.-]*$/,/^google\/gemini-[\d.]+-pro(-preview)?$/,/^google\/gemini-[\d.]+-flash(-preview)?$/,/^openai\/gpt-[\d.]+(-[a-z]+)?$/,/^deepseek\/deepseek-(chat|v)[\w.-]*$/];
 /* 近 12 個月、只出文字、排除免費版與寫程式專用 */
-function usable(m){const out=m.architecture?.output_modalities;return m.created*1000>Date.now()-365*864e5&&(!out||(out.length===1&&out[0]==='text'))&&!/:free|image|audio|codex|coder|[-\/]code/.test(m.id)&&+m.pricing?.prompt>=0&&+m.pricing?.completion>=0}
+function usable(m){const out=m.architecture?.output_modalities;return m.created*1000>Date.now()-365*864e5&&(!out||(out.length===1&&out[0]==='text'))&&!/:free|image|audio|codex|coder|[-\/]code/.test(m.id)&&!/batch/i.test(m.id+' '+m.name)&&+m.pricing?.prompt>=0&&+m.pricing?.completion>=0}
 /* 用上一回合的實際字量估價（沒玩過就先假設），不含快取折扣 */
 function price(m){const u=S.use||{p:8000,c:800};return(+m.pricing.prompt*u.p+ +m.pricing.completion*u.c)*S.cfg.rate}
 async function picker(which,back){
