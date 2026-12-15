@@ -97,6 +97,29 @@ label{display:block;margin:20px 2px 6px;font-size:13px;font-weight:600;color:var
 .srow.wrap{flex-wrap:wrap;row-gap:0}
 .srow .full{flex:0 0 100%;margin-top:-2px;order:5}
 main>label:first-child{margin-top:6px}
+.seg{display:flex;gap:2px;background:#18181a;border:1px solid var(--line);border-radius:12px;padding:3px;margin-bottom:12px}
+.seg button{flex:1;border:0;border-radius:9px;padding:6px 0;color:var(--dim);font-size:14px}
+.seg button.on{background:#2c2c31;color:var(--text);font-weight:600}
+.hero-n{font-size:36px;font-weight:700;line-height:1.2;letter-spacing:-.5px;margin:2px 0 8px}
+.pill{display:inline-block;background:rgba(217,145,58,.13);color:var(--acc);border-radius:999px;padding:3px 12px;font-size:13px}
+.mini{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.mini b{font-weight:600;font-size:15px}
+.bar{height:6px;background:#2a2a2e;border-radius:3px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--acc);border-radius:3px}
+.bar.bud{height:8px;margin:8px 0 6px}
+.bar.bud i{background:#5fb58a}
+.bar.bud.warn i{background:var(--acc)}
+.bar.bud.over i{background:var(--red)}
+.chart{display:flex;align-items:flex-end;gap:3px;height:96px;margin-top:12px}
+.chart div{flex:1;max-width:34px;background:#46464d;border-radius:4px 4px 2px 2px;min-height:2px;cursor:pointer}
+.chart div.now{background:var(--acc)}
+.axis{display:flex;justify-content:space-between;color:var(--dim);font-size:12px;margin-top:6px}
+.lrow{cursor:pointer}
+.lrow+.lrow{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.lrow .top{display:flex;align-items:center;gap:8px}
+.lrow .chev{color:#5c5c62;display:flex;transition:transform .2s}
+.lrow.open .chev{transform:rotate(90deg)}
+.detail{margin-top:10px;padding-left:12px;border-left:2px solid var(--line2);color:#c4c4c8;font-size:14px}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 </style>
 </head>
@@ -422,29 +445,69 @@ function spend(g,model,usd,isTurn){
   const e=S.ledger[k]=S.ledger[k]||{d,gid:g.id,model,usd:0,chat:0,turns:0};
   e.game=g.title;e.usd+=usd;if(isTurn){e.chat+=usd;e.turns++}
 }
-function spending(){
-  const all=Object.values(S.ledger||{}),nt=u=>'NT$'+(u*S.cfg.rate).toFixed(2),sum=a=>a.reduce((t,e)=>t+e.usd,0);
-  const line=(a,b)=>el('div',{class:'line'},el('span',{class:'grow'},a),el('b',{},b));
-  const group=(title,key,name,val)=>{const m={};for(const e of all)(m[e[key]]=m[e[key]]||[]).push(e);
-    const rows=Object.values(m).sort((a,b)=>sum(b)-sum(a));
-    return rows.length?[el('div',{class:'hint sec'},title),el('div',{class:'card'},...rows.map(a=>line(name(a[a.length-1]),val(a))))]:[]};
-  const avg=a=>{const n=a.reduce((t,e)=>t+e.turns,0),c=a.reduce((t,e)=>t+e.chat,0);return nt(sum(a))+(n?`（${n} 回，均 ${nt(c/n)}）`:'（彙總）')};
-  screen('花費紀錄',settings,[],[
-    el('div',{class:'card'},line('今天',nt(sum(all.filter(e=>e.d===today())))),line('本月',nt(sum(all.filter(e=>e.d.slice(0,7)===today().slice(0,7))))),line('總計',nt(sum(all)))),
-    ...group('各遊戲','gid',e=>e.game,a=>nt(sum(a))),...group('各模型','model',e=>shortName(e.model),avg),
-    el('div',{class:'hint sec'},all.length?'總額包含自動彙總記憶的花費；台幣按設定的匯率換算，不含儲值手續費。':'還沒有紀錄，玩一回合就會出現。')]);
+let spRange='today';
+function spending(keepTop){
+  const all=Object.values(S.ledger||{}),rate=S.cfg.rate;
+  const nt=u=>'NT$'+(u*rate).toFixed(2),sum=a=>a.reduce((t,e)=>t+e.usd,0);
+  const turns=a=>a.reduce((t,e)=>t+e.turns,0),chatSum=a=>a.reduce((t,e)=>t+e.chat,0);
+  const day=n=>new Date(Date.now()-n*864e5).toLocaleDateString('sv'),md=k=>`${+k.slice(5,7)}/${+k.slice(8)}`;
+  const t0=today(),ym=t0.slice(0,7),from7=day(6);
+  const R={today:['今天',e=>e.d===t0],week:['近7天',e=>e.d>=from7],month:['本月',e=>e.d.slice(0,7)===ym],all:['全部',()=>true]};
+  const cur=all.filter(R[spRange][1]),month=sum(all.filter(R.month[1]));
+  const top0=app.querySelector('main')?.scrollTop||0;
+
+  const seg=el('div',{class:'seg'},...Object.entries(R).map(([k,r])=>btn(r[0],()=>{spRange=k;spending(true)},k===spRange?'on':'')));
+  const n=turns(cur);
+  const hero=el('div',{class:'card'},el('div',{class:'hint'},R[spRange][0]+'花費'),el('div',{class:'hero-n'},nt(sum(cur))),
+    el('div',{class:'pill'},n?`每回合均價 ${nt(chatSum(cur)/n)} · ${n} 回`:'這段時間還沒玩'),
+    el('div',{class:'mini'},...[['今天',R.today],['本月',R.month],['總計',R.all]].map(([l,r])=>el('div',{},el('div',{class:'hint'},l),el('b',{},nt(sum(all.filter(r[1]))))))));
+
+  const bud=S.cfg.budget||0;let budget;
+  if(bud>0){const used=month*rate,p=used/bud;
+    budget=el('div',{class:'card'},el('div',{class:'line'},el('span',{class:'grow'},'本月預算'),el('b',{},`NT$${used.toFixed(0)} / ${bud}`)),
+      el('div',{class:'bar bud'+(p>=1?' over':p>=.8?' warn':'')},el('i',{style:`width:${Math.min(100,p*100)}%`})),
+      el('div',{class:'hint'},p>=1?`已超過 NT$${(used-bud).toFixed(2)}`:`還剩 NT$${(bud-used).toFixed(2)}（用了 ${Math.round(p*100)}%）`))}
+  else budget=el('div',{style:'margin-bottom:10px'},...group(null,[nav('設定每月預算',()=>settings(),{hint:'設定後這裡會顯示用了多少'})]));
+
+  const keys=spRange==='month'?Array.from({length:+t0.slice(8)},(_,i)=>`${ym}-${String(i+1).padStart(2,'0')}`):Array.from({length:spRange==='all'?30:7},(_,i)=>day((spRange==='all'?29:6)-i));
+  const per={};for(const e of all)per[e.d]=(per[e.d]||0)+e.usd;
+  const vals=keys.map(k=>per[k]||0),mx=Math.max(...vals,1e-9);
+  const tip=el('span',{class:'hint'},mx>1e-9?'最高 '+nt(mx):'');
+  const chart=el('div',{class:'card'},el('div',{class:'line'},el('span',{class:'grow'},'每日花費'),tip),
+    el('div',{class:'chart'},...keys.map((k,i)=>el('div',{class:k===t0?'now':'',onclick:()=>{tip.textContent=`${md(k)}　${nt(vals[i])}`},style:`height:${Math.max(2,vals[i]/mx*100)}%`}))),
+    el('div',{class:'axis'},el('span',{},md(keys[0])),el('span',{},md(keys[keys.length-1]))));
+
+  const breakdown=(title,key,name,okey,oname)=>{
+    const m={};for(const e of cur)(m[e[key]]=m[e[key]]||[]).push(e);
+    const rows=Object.values(m).sort((a,b)=>sum(b)-sum(a));if(!rows.length)return [];
+    const total=sum(cur)||1;
+    return [el('div',{class:'hint sec'},title),el('div',{class:'card'},...rows.map(a=>{
+      const o={};for(const e of a)(o[e[okey]]=o[e[okey]]||[]).push(e);
+      const det=el('div',{class:'detail'},...Object.values(o).sort((x,y)=>sum(y)-sum(x)).map(x=>el('div',{class:'line'},el('span',{class:'grow clip'},oname(x[x.length-1])),el('b',{},nt(sum(x))))));det.hidden=true;
+      const chev=el('span',{class:'chev'});chev.innerHTML=svg('chev');
+      const t=turns(a),pc=sum(a)/total*100;
+      const row=el('div',{class:'lrow',onclick:()=>{det.hidden=!det.hidden;row.classList.toggle('open',!det.hidden)}},
+        el('div',{class:'top'},el('b',{class:'grow clip'},name(a[a.length-1])),el('b',{},nt(sum(a))),chev),
+        el('div',{class:'hint'},`${Math.round(pc)}% · `+(t?`${t} 回，每回合 ${nt(chatSum(a)/t)}`:'只有彙總')),
+        el('div',{class:'bar'},el('i',{style:`width:${pc}%`})),det);
+      return row}))]};
+
+  screen('花費紀錄',settings,[],[seg,hero,budget,chart,
+    ...breakdown('各遊戲','gid',e=>e.game,'model',e=>shortName(e.model)),...breakdown('各模型','model',e=>shortName(e.model),'gid',e=>e.game),
+    el('div',{class:'hint sec'},all.length?'點一列可以展開細項。總額包含自動彙總記憶的花費；台幣按設定的匯率換算，不含儲值手續費。':'還沒有紀錄，玩一回合就會出現。')]);
+  if(keepTop)app.querySelector('main').scrollTop=top0;
 }
 
 /* 設定 */
 function settings(){
-  const k=input(getKey(),'password','sk-or-…'),rate=stepper(S.cfg.rate,0.5,1),keep=stepper(S.cfg.keep,1,4);
-  const keepVals=()=>{try{localStorage.setItem('orkey',k.value.trim())}catch(e){toast('金鑰存不起來，是不是開了私密瀏覽？')}S.cfg.rate=+rate.value||32;S.cfg.keep=Math.max(4,Math.round(+keep.value)||12);return save()};
+  const k=input(getKey(),'password','sk-or-…'),rate=stepper(S.cfg.rate,0.5,1),keep=stepper(S.cfg.keep,1,4),budget=stepper(S.cfg.budget||0,500,0);
+  const keepVals=()=>{try{localStorage.setItem('orkey',k.value.trim())}catch(e){toast('金鑰存不起來，是不是開了私密瀏覽？')}S.cfg.rate=+rate.value||32;S.cfg.budget=Math.max(0,Math.round(+budget.value)||0);S.cfg.keep=Math.max(4,Math.round(+keep.value)||12);return save()};
   const file=el('input',{type:'file',accept:'.json,application/json',class:'vh'});
   file.onchange=async()=>{try{const j=JSON.parse(await file.files[0].text());if(!Array.isArray(j.games)||!j.cfg)throw 0;if(!confirm('匯入會蓋掉目前所有遊戲，確定？'))return;S=j;migrate();await save();home()}catch(e){toast('這不是備份檔')}};
   screen('設定',home,[btn('儲存',async()=>{await keepVals();toast('已儲存');home()},'primary')],[
     ...group('連線',[srow('OpenRouter 金鑰',k,'只存在這支手機的瀏覽器，不會放進備份檔',true)]),
     ...group('記憶',[nav('彙總記憶用的模型',async()=>{await keepVals();picker('sumModel',settings)},{val:shortName(S.cfg.sumModel)||'跟聊天相同',hint:'可以選便宜的；太便宜的可能漏細節'}),srow('保留最近幾則原文',keep,'越多記得越細，也越貴')]),
-    ...group('費用',[srow('匯率（台幣／美元）',rate,'換算顯示用，請自己對一下現在匯率'),nav('花費紀錄',async()=>{await keepVals();spending()})]),
+    ...group('費用',[srow('匯率（台幣／美元）',rate,'換算顯示用，請自己對一下現在匯率'),srow('每月預算（台幣）',budget,'0 表示不設；花費紀錄會顯示用了多少'),nav('花費紀錄',async()=>{await keepVals();spending()})]),
     ...group('資料',[nav('匯出備份',()=>exportAll())]),
     ...group('危險操作',[nav('匯入備份',()=>file.click(),{danger:true,hint:'會蓋掉目前所有遊戲'})]),file]);
 }
