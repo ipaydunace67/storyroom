@@ -120,6 +120,17 @@ main>label:first-child{margin-top:6px}
 .lrow .chev{color:#5c5c62;display:flex;transition:transform .2s}
 .lrow.open .chev{transform:rotate(90deg)}
 .detail{margin-top:10px;padding-left:12px;border-left:2px solid var(--line2);color:#c4c4c8;font-size:14px}
+.row0{display:flex;gap:4px;align-items:center;margin-bottom:6px}
+.pcard{padding:10px 12px}
+.lrow .top button.ic{flex:none}
+.lrow textarea{margin-top:8px}
+button.sw{width:50px;height:30px;padding:0;border:0;border-radius:15px;background:#3a3a3e;position:relative;flex:none;transition:background .2s}
+button.sw::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:transform .2s}
+button.sw.on{background:var(--acc)}
+button.sw.on::after{transform:translateX(20px)}
+button.sw:active{transform:none}
+header button.dot{position:relative}
+header button.dot::after{content:'';position:absolute;top:1px;right:1px;width:9px;height:9px;border-radius:50%;background:var(--acc);border:2px solid var(--bg)}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 </style>
 </head>
@@ -141,7 +152,7 @@ async function save(){S.games.forEach(sync);try{const db=await dbp;await new Pro
 function el(tag,attr={},...kids){const e=document.createElement(tag);for(const k in attr){if(k.startsWith('on'))e[k]=attr[k];else if(k==='class')e.className=attr[k];else if(k==='value')continue;else e.setAttribute(k,attr[k])}e.append(...kids.filter(x=>x!=null));if('value'in attr)e.value=attr.value;return e}
 const btn=(t,fn,c)=>el('button',{onclick:fn,class:c||''},t);
 /* 圖示：統一線條風 */
-const I={back:'<path d="M15 5l-7 7 7 7"/>',chev:'<path d="M9 5l7 7-7 7"/>',more:'<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></g>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',refresh:'<path d="M20 11a8 8 0 00-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0014 4l2-2"/><path d="M20 20v-5h-5"/>',down:'<path d="M12 5v14"/><path d="M6 13l6 6 6-6"/>',star:'<path d="M12 3.5l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.8l6-.8z"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',send:'<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',stop:'<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>',check:'<path d="M5 12l5 5 9-10"/>',copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',sliders:'<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/>'};
+const I={back:'<path d="M15 5l-7 7 7 7"/>',chev:'<path d="M9 5l7 7-7 7"/>',more:'<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></g>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',refresh:'<path d="M20 11a8 8 0 00-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0014 4l2-2"/><path d="M20 20v-5h-5"/>',down:'<path d="M12 5v14"/><path d="M6 13l6 6 6-6"/>',star:'<path d="M12 3.5l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.8l6-.8z"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',send:'<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',stop:'<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>',check:'<path d="M5 12l5 5 9-10"/>',pin:'<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',sliders:'<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/>'};
 const svg=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 async function copyText(t){try{await navigator.clipboard.writeText(t)}catch(e){const a=el('textarea',{value:t,class:'vh'});document.body.append(a);a.select();a.setSelectionRange(0,t.length);const ok=document.execCommand('copy');a.remove();if(!ok)return toast('複製失敗')}toast('已複製')}
 function ic(n,fn,label,c){const b=el('button',{onclick:fn,class:'ic '+(c||''),'aria-label':label});b.innerHTML=svg(n);return b}
@@ -150,6 +161,7 @@ function ibtn(n,t,fn,c){const b=el('button',{onclick:fn,class:c||''});b.innerHTM
 const group=(title,rows,note)=>[title?el('div',{class:'grp-title'},title):null,el('div',{class:'group'},...rows),note?el('div',{class:'hint grp-note'},note):null].filter(Boolean);
 const srow=(label,ctl,hint,col)=>el('div',{class:'srow'+(col?' col':'')},el('div',{class:'lab'},el('b',{},label),hint?el('div',{class:'hint'},hint):null),ctl);
 function nav(label,fn,o={}){const r=el('div',{class:'srow nav'+(o.danger?' danger':''),role:'button',tabindex:'0',onclick:fn},el('div',{class:'lab'},el('b',{},label),o.hint?el('div',{class:'hint'},o.hint):null));if(o.val){r.append(el('span',{class:'val clip'},o.val));if(o.hint){r.classList.add('wrap');r.firstChild.lastChild.remove();r.append(el('div',{class:'hint full'},o.hint))}}const c=el('span',{class:'chev'});c.innerHTML=svg('chev');r.append(c);return r}
+function toggle(on){const b=el('button',{class:'sw'+(on?' on':''),role:'switch','aria-checked':String(!!on)});b.on=!!on;b.onclick=()=>{b.on=!b.on;b.classList.toggle('on',b.on);b.setAttribute('aria-checked',String(b.on))};return b}
 function stepper(v,step,min){const i=el('input',{type:'number',inputmode:'decimal',step:'any',value:v});const bump=d=>{i.value=Math.max(min,Math.round(((+i.value||0)+d)*100)/100)};
   const w=el('div',{class:'step'},ic('minus',()=>bump(-step),'減少','sq'),i,ic('plus',()=>bump(step),'增加','sq'));Object.defineProperty(w,'value',{get:()=>i.value});return w}
 function toast(t){const b=document.getElementById('toast');b.textContent=t;b.style.display='block';clearTimeout(b.h);b.h=setTimeout(()=>b.style.display='none',4500)}
@@ -177,7 +189,7 @@ function edit(g){
   const t=input(g?.title,'text','遊戲名稱'),p=area(g?.prompt,10,'世界觀、角色、規則，隨你寫'),sc=area(g?.scene,5,'開場的情境描述'),first=area(g?.first,3,'角色的第一句話'),len=stepper(g?.len??500,100,100),maxLen=stepper(g?.maxLen??1000,100,100);
   screen(g?'遊戲設定':'新增遊戲',home,[btn('儲存',async()=>{
     if(!t.value.trim()||!p.value.trim())return toast('標題和提示詞要填');
-    let x=g;if(!x){x={id:uid(),msgs:[],cost:0,done:0,mem:blankMem(),prev:null};S.games.push(x)}
+    let x=g;if(!x){x={id:uid(),msgs:[],cost:0,done:0,mem:blankMem(),hist:[],pending:null,holdTo:0};S.games.push(x)}
     const n=Math.max(100,Math.round(+len.value)||500);
     Object.assign(x,{title:t.value.trim(),prompt:p.value,scene:sc.value,first:first.value,len:n,maxLen:Math.max(n,Math.round(+maxLen.value)||1000)});
     if(!x.msgs.length)open_(x);
@@ -186,7 +198,28 @@ function edit(g){
     ...field('平常回覆字數',len,'場面簡單時 AI 可以回得更短'),...field('最多回覆字數',maxLen,'複雜場面可以寫到這麼長。字數是大概值，AI 偶爾會超過'),
     ...(g?group('危險操作',[nav('刪除這個遊戲',async()=>{if(!confirm('確定刪除？紀錄也會一起刪掉，無法復原'))return;S.games=S.games.filter(x=>x!==g);await save();home()},{danger:true,hint:'紀錄也會一起刪掉，無法復原'})]):[])]);
 }
-const blankMem=()=>({plot:'',people:'',state:'',hooks:''});
+const blankMem=()=>({plot:'',chapters:[],people:[],key:[],state:'',hooks:''});
+const str=v=>Array.isArray(v)?v.join('\n'):typeof v==='string'?v:v?JSON.stringify(v):'';
+/* 舊版的人物是一整段文字，一行一人：拆成人物卡 */
+function splitPeople(txt){
+  const cards=[];
+  for(const raw of String(txt||'').split('\n')){
+    const line=raw.trim();if(!line)continue;
+    const m=line.replace(/^(\d+|[一二三四五六七八九十]+)[.、．)）]\s*/,'').replace(/^[-*•]\s*/,'');
+    const i=m.search(/[：:]/);
+    if(i>0&&i<=30)cards.push({id:uid(),n:m.slice(0,i).trim(),d:m.slice(i+1).trim(),pin:false});
+    else if(cards.length)cards[cards.length-1].d+='\n'+m;
+    else cards.push({id:uid(),n:'（舊版人物紀錄）',d:m,pin:false,legacy:true});
+  }
+  return cards;
+}
+function normMem(m){m=m||{};return{plot:str(m.plot),chapters:Array.isArray(m.chapters)?m.chapters:[],people:Array.isArray(m.people)?m.people:splitPeople(str(m.people)),key:Array.isArray(m.key)?m.key:[],state:str(m.state),hooks:str(m.hooks)}}
+function normGame(g){
+  g.mem=normMem(g.mem);g.hist=Array.isArray(g.hist)?g.hist:[];
+  if(g.prev)g.hist.push({time:Date.now(),why:'舊版的上一版',done:g.prev.done,mem:normMem(g.prev.mem)});
+  delete g.prev;g.pending=g.pending||null;
+  for(const r of g.saves||[]){r.mem=normMem(r.mem);delete r.prev}
+}
 function open_(g){const s=[g.scene,g.first].map(x=>(x||'').trim()).filter(Boolean).join('\n\n');if(s)g.msgs.push({role:'assistant',content:s,open:true})}
 
 /* 聊天 */
@@ -248,7 +281,7 @@ function chat(g){
   dir.oninput=()=>g.director=dir.value;dir.hidden=!g.director;
   const dbtn=btn('導演',()=>{dir.hidden=!dir.hidden;if(dir.hidden){g.director=dir.value=''}else dir.focus()},'chip');
   const sel=btn(shortName(S.cfg.model)||'選模型',()=>picker('model',()=>chat(g)),'chip');sel.id='model';
-  screen(g.title,()=>{if(busy)busy.abort();home()},[btn(g.cur?'另存':'存檔',()=>keep(g)),btn('記憶簿',()=>memory(g))],body,el('div',{id:'composer'},dir,ta,el('div',{class:'row'},sel,dbtn,btn('（）',wrap('（）'),'chip'),btn('「」',wrap('「」'),'chip'),send)));
+  screen(g.title,()=>{if(busy)busy.abort();home()},[btn(g.cur?'另存':'存檔',()=>keep(g)),btn('記憶簿',()=>memory(g),g.pending?'dot':'')],body,el('div',{id:'composer'},dir,ta,el('div',{class:'row'},sel,dbtn,btn('（）',wrap('（）'),'chip'),btn('「」',wrap('「」'),'chip'),send)));
   const main=app.querySelector('main'),sp=el('div',{class:'spacer'});main.append(sp);main.dataset.g=g.id;
   const end=()=>Math.max(0,sp.offsetTop+12-main.clientHeight);
   const down=ic('down',()=>main.scrollTo({top:end(),behavior:'smooth'}),'跳到最新','down');app.querySelector('footer').append(down);
@@ -256,10 +289,17 @@ function chat(g){
   const ai=main.querySelectorAll('.msg.ai');
   hold(main,saved??(ai.length?Math.max(0,ai[ai.length-1].offsetTop-12):0));
 }
-function ready(){if(busy)return false;if(!getKey()){toast('還沒填金鑰');settings();return false}if(!S.cfg.model){toast('先選模型');return false}return true}
+function ready(){if(busy)return false;if(rebuilding){toast('記憶簿重建中，等它做完');return false}if(!getKey()){toast('還沒填金鑰');settings();return false}if(!S.cfg.model){toast('先選模型');return false}return true}
 
 /* 組合每回合要送出的內容 */
-function memText(m){return [['劇情大綱',m.plot],['人物與關係',m.people],['目前狀態',m.state],['未解伏筆',m.hooks]].filter(x=>x[1]).map(x=>`【${x[0]}】\n${x[1]}`).join('\n\n')}
+function memText(m){m=normMem(m);const t=[];
+  if(m.plot.trim())t.push(`【前情提要】\n${m.plot.trim()}`);
+  if(m.chapters.length)t.push(`【後續劇情（依時間）】\n${m.chapters.map((c,i)=>`${i+1}. ${c.t.trim()}`).join('\n')}`);
+  if(m.key.length)t.push(`【關鍵事件（不可逆）】\n${m.key.map(k=>'・'+k.t).join('\n')}`);
+  if(m.people.length)t.push(`【人物與關係】\n${m.people.map(p=>`${p.n}：${p.d}`).join('\n')}`);
+  if(m.state.trim())t.push(`【目前狀態】\n${m.state.trim()}`);
+  if(m.hooks.trim())t.push(`【未解伏筆】\n${m.hooks.trim()}`);
+  return t.join('\n\n')}
 function build(g,msgs,director){
   const fixed=`你是互動文字冒險的主持人，用繁體中文描寫世界和所有 NPC。
 規則：
@@ -322,68 +362,239 @@ async function generate(g){
   summarize(g);
 }
 
-/* 自動彙總：保留最近 keep 則原文，其餘併入記憶 */
+/* ===== 記憶簿 v2：劇情章節只增不改、關鍵事件、人物卡、版本歷史 ===== */
+const capNow=()=>S.cfg.plotCap??8000;
+const plotLen=m=>m.plot.length+m.chapters.reduce((t,c)=>t+c.t.length,0);
+let rebuilding=null;
+
+/* 版本快照：改記憶之前先留一份，最多 6 版 */
+function snapshot(g,why){
+  const m=copy(g.mem);if(!memText(m)&&!g.done)return;
+  const h=g.hist=g.hist||[];
+  if(h[0]&&JSON.stringify(h[0].mem)===JSON.stringify(m))return;
+  h.unshift({time:Date.now(),why,done:g.done,mem:m});h.length=Math.min(h.length,6);
+}
+
+/* 叫模型替「新劇情」寫一個章節，並更新人物、狀態、伏筆 */
+async function sumStep(g,part){
+  const m=g.mem,last=m.chapters[m.chapters.length-1];
+  const turns=Math.max(1,part.filter(x=>x.role==='user').length);
+  const prompt=`你負責維護一個文字冒險遊戲的記憶簿。下面是「新劇情」，請只輸出 JSON：
+{"chapter":"","key":[],"people":[{"n":"","d":""}],"state":"","hooks":""}
+
+chapter：只替「新劇情」寫一段摘要，約 ${Math.max(120,turns*50)}～${Math.max(200,turns*85)} 字。依時間順序，保留人名、地點、數字、物品、承諾、決定與結果；不抒情，不重複前面章節已有的內容，不要重述舊劇情。
+key：新劇情中發生的「不可逆大事」（死亡、結盟或決裂、契約、重大秘密被揭穿、能力或身分改變、重要物品得失），每條一句；沒有就給空陣列。
+people：完整的人物名單（現有的加新出現的），每人一張卡：n 是名字（沿用現有卡片的名字，不要換稱呼），d 是身分、稱謂、性格、與玩家的關係、知道哪些事。現有人物若沒有新資訊，d 照抄。
+state：最新的時間、地點、在場人物、傷勢、物品、正在做的事。
+hooks：尚未解決的伏筆、約定、威脅（延續現有的並更新）。
+不要編造。
+
+最近一段章節（供銜接，不要重複）：
+${last?last.t:(m.plot?m.plot.slice(-300):'（無）')}
+
+現有人物卡：
+${JSON.stringify(m.people.map(p=>({n:p.n,d:p.d})))}
+
+現有狀態：${m.state||'（無）'}
+現有伏筆：${m.hooks||'（無）'}
+
+新劇情：
+${part.map(x=>(x.role==='user'?'玩家：':'主持人：')+x.content).join('\n\n')}`;
+  const sm=S.cfg.sumModel||S.cfg.model;
+  const r=await call({model:sm,messages:[{role:'user',content:prompt}],max_tokens:8000});
+  spend(g,sm,r.cost,false);
+  const j=JSON.parse(r.text.slice(r.text.indexOf('{'),r.text.lastIndexOf('}')+1));
+  const raw=part.reduce((t,x)=>t+x.content.length,0);
+  if(str(j.chapter).trim().length<Math.min(60,raw*0.03))throw new Error('章節太短，已拒絕（原本的記憶沒動）');
+  return j;
+}
+
+/* 把模型的結果併進記憶：章節只加不改；人物只更新不刪；釘選的原封不動 */
+function mergeInto(mem,j,from,to){
+  const n=copy(normMem(mem));
+  n.chapters.push({id:uid(),t:str(j.chapter).trim(),from,to,pin:false});
+  for(const k of Array.isArray(j.key)?j.key:[]){const t=str(k).trim();if(t&&!n.key.some(x=>x.t===t))n.key.push({id:uid(),t})}
+  if(Array.isArray(j.people)){
+    const old=new Map(n.people.map(p=>[p.n,p])),seen=new Set(),out=[];
+    for(const p of j.people){const nm=str(p?.n).trim();if(!nm||seen.has(nm))continue;seen.add(nm);const o=old.get(nm);
+      out.push(o?.pin?o:{id:o?.id||uid(),n:nm,d:str(p.d).trim()||o?.d||'',pin:!!o?.pin})}
+    const got=out.length>0;
+    for(const o of n.people)if(!seen.has(o.n)&&!(o.legacy&&got&&!o.pin))out.push(o);
+    n.people=out;
+  }
+  const st=str(j.state).trim(),hk=str(j.hooks).trim();
+  if(st)n.state=st;if(hk)n.hooks=hk;
+  return n;
+}
+
+/* 劇情超過上限：只把最舊、沒釘選的章節併進前情提要，最近 6 段不動 */
+async function compress(g){
+  const c=capNow();if(!c)return false;
+  const m=g.mem;if(plotLen(m)<=c)return false;
+  const cand=m.chapters.slice(0,Math.max(0,m.chapters.length-6)).filter(x=>!x.pin);
+  if(!cand.length)return false;
+  const src=[m.plot.trim()?'【現有前情提要】\n'+m.plot.trim():'',...cand.map(x=>x.t)].filter(Boolean).join('\n');
+  const T=Math.round(Math.max(600,Math.min(src.length*0.4,c*0.3))),before=JSON.stringify(m);
+  const sm=S.cfg.sumModel||S.cfg.model;
+  const r=await call({model:sm,messages:[{role:'user',content:`把下面的「前情提要」和「舊章節」合併成一份更精簡的新前情提要，約 ${T} 字。依時間順序，保留所有人名、數字、重大轉折、承諾與因果，只刪重複描寫和瑣碎細節。直接輸出純文字，不要標題。\n\n${src}`}],max_tokens:8000});
+  spend(g,sm,r.cost,false);
+  const t=r.text.trim();
+  if(t.length<Math.max(200,T*0.4))throw new Error('壓縮結果太短，已拒絕');
+  if(JSON.stringify(g.mem)!==before)throw new Error('記憶在壓縮途中被改過');
+  snapshot(g,'壓縮前情之前');
+  const ids=new Set(cand.map(x=>x.id));
+  g.mem.plot=t;g.mem.chapters=g.mem.chapters.filter(x=>!ids.has(x.id));
+  return true;
+}
+
+async function applyMem(g,nm,done,why){
+  snapshot(g,why);g.mem=nm;g.done=done;g.pending=null;
+  try{toast(await compress(g)?'記憶簿已更新，最舊的幾段壓成了前情提要（版本歷史可以還原）':'記憶簿已更新')}
+  catch(e){toast('記憶簿已更新（壓縮前情失敗：'+e.message+'）')}
+}
+
+/* 自動彙總：保留最近 keep 則原文，其餘彙總成新章節（一次最多 16 則） */
 async function summarize(g,force){
-  if(summing)return;
+  if(summing||g.pending||rebuilding)return;
+  if(!force&&g.holdTo&&g.msgs.length<g.holdTo)return;
   const end=g.msgs.length-S.cfg.keep;
   if(end-g.done<(force?1:8))return;
   summing=true;
-  const from=g.done,part=g.msgs.slice(from,end),before=JSON.stringify(g.mem);
-  const prompt=`你負責維護一個文字冒險遊戲的記憶簿。把「新劇情」併入「現有記憶」，只輸出 JSON：{"plot":"","people":"","state":"","hooks":""}
-plot：依時間順序的劇情大綱，條列，舊事件可精簡但不可刪掉重要轉折。
-people：每個人物的身分、稱謂、性格、與玩家的關係、知道哪些事。
-state：最新的時間、地點、在場人物、傷勢、物品、正在做的事。
-hooks：尚未解決的伏筆、約定、威脅。
-人名、數字、物品、身體特徵等細節要保留。不要編造。
-
-現有記憶：
-${before}
-
-新劇情：
-${part.map(m=>(m.role==='user'?'玩家：':'主持人：')+m.content).join('\n\n')}`;
+  const from=g.done,to=Math.min(end,from+16),part=g.msgs.slice(from,to),before=JSON.stringify(g.mem);
   try{
-    const sm=S.cfg.sumModel||S.cfg.model;
-    const r=await call({model:sm,messages:[{role:'user',content:prompt}],max_tokens:8000});
-    spend(g,sm,r.cost,false);
-    const j=JSON.parse(r.text.slice(r.text.indexOf('{'),r.text.lastIndexOf('}')+1));
-    if(!j.plot)throw new Error('格式不對');
-    if(JSON.stringify(g.mem)!==before||g.done!==from||g.msgs.length<end||g.msgs[from]!==part[0])throw new Error('記憶在彙總途中被改過，下回再彙總');
-    g.prev={mem:g.mem,done:g.done};
-    const s=v=>Array.isArray(v)?v.join('\n'):typeof v==='string'?v:v?JSON.stringify(v):'';
-    g.mem={plot:s(j.plot),people:s(j.people),state:s(j.state),hooks:s(j.hooks)};g.done=end;
-    toast('記憶簿已更新');
+    const j=await sumStep(g,part);
+    if(JSON.stringify(g.mem)!==before||g.done!==from||g.msgs.length<to||g.msgs[from]!==part[0])throw new Error('記憶在彙總途中被改過，下回再彙總');
+    if(S.cfg.confirmSum&&!force){g.pending={j,from,to,time:Date.now()};toast('記憶簿有新的彙總，到記憶簿確認')}
+    else await applyMem(g,mergeInto(g.mem,j,from,to),to,force?'手動彙總之前':'自動彙總之前');
   }catch(e){toast('彙總失敗（原文還在，下回再試）：'+e.message)}
   summing=false;await save();
 }
 
-function memory(g){
-  const f={plot:area(g.mem.plot,9),people:area(g.mem.people,6),state:area(g.mem.state,4),hooks:area(g.mem.hooks,4)};
-  const n=memText(g.mem).length,notes=area(g.notes,4,'例如：明月是二公主、我左手有道疤');
-  screen('記憶簿',()=>chat(g),[btn('儲存',async()=>{for(const k in f)g.mem[k]=f[k].value;g.notes=notes.value;await save();toast('已儲存');chat(g)},'primary')],[
-    el('div',{class:'hint'},`目前 ${n} 字，沒有上限。超過最近 ${S.cfg.keep} 則的舊對話會自動彙總進來，也可以自己改。`),
-    ...field('重要筆記',notes,'每回合都會帶上，不會被彙總壓掉。只屬於這一局'),...field('劇情大綱',f.plot),...field('人物與關係',f.people),...field('目前狀態',f.state),...field('未解伏筆',f.hooks),
-    el('div',{class:'row'},btn('立刻彙總',async()=>{if(!ready())return;if(g.msgs.length-S.cfg.keep<=g.done)return toast('舊對話還不夠，不需要彙總');g.notes=notes.value;toast('彙總中…');await summarize(g,true);memory(g)}),g.prev?btn('還原上一版',async()=>{if(!confirm('回到上次彙總前的記憶？'))return;g.notes=notes.value;g.mem=g.prev.mem;g.done=g.prev.done;g.prev=null;await save();memory(g)}):null)]);
+/* 從頭重建：舊的先進版本歷史，再用新方式把舊訊息每 12 則一章重新彙總 */
+async function rebuild(g,ui){
+  summing=true;rebuilding={stop:false,msg:'準備中…'};
+  const say=m=>{rebuilding.msg=m;ui&&ui(m)};
+  let n=0;const bak={mem:copy(g.mem),done:g.done};
+  const undoIfEmpty=()=>{if(n===0){g.mem=bak.mem;g.done=bak.done}};
+  try{
+    snapshot(g,'重建之前');
+    g.mem={...blankMem(),people:g.mem.people.filter(p=>p.pin)};g.done=0;g.pending=null;g.holdTo=0;await save();
+    const end=g.msgs.length-S.cfg.keep,total=Math.max(1,Math.ceil(end/12));
+    while(end-g.done>=6&&!rebuilding.stop){
+      const from=g.done,to=Math.min(end,from+12);
+      say(`重建中 ${n+1} / ${total}（可以先離開這頁，會在背景繼續）`);
+      const j=await sumStep(g,g.msgs.slice(from,to));
+      g.mem=mergeInto(g.mem,j,from,to);g.done=to;n++;await save();
+    }
+    if(rebuilding.stop){undoIfEmpty();toast(n?`已停止，重建了 ${n} 章；剩下的之後會照新方式自動接著彙總`:'已停止，記憶簿維持原樣')}
+    else{say('整理前情中…');try{await compress(g)}catch(e){toast('壓縮前情失敗：'+e.message)}toast(`重建完成，共 ${n} 章`)}
+  }catch(e){undoIfEmpty();toast('重建中斷：'+e.message+(n?'（做好的部分有留著，之後會接著彙總；舊版在版本歷史）':'（記憶簿維持原樣）'))}
+  rebuilding=null;summing=false;await save();
+}
+
+function memory(g,st){
+  if(rebuilding){
+    screen('記憶簿',()=>chat(g),[],[el('div',{class:'card'},el('div',{id:'rbstat'},rebuilding.msg),el('div',{class:'hint',style:'margin-top:6px'},'重建期間不能編輯記憶簿。舊的記憶簿已存在版本歷史。'),el('div',{class:'row'},btn('停止',()=>{rebuilding.stop=true;toast('停止中，做完這一章就停')},'danger')))]);
+    return;
+  }
+  st=st||{w:copy(g.mem),notes:g.notes||'',open:{}};
+  const w=st.w,top=app.querySelector('main')?.scrollTop||0;
+  const re=()=>{memory(g,st);app.querySelector('main').scrollTop=top};
+  const tx=(v,rows,on,ph)=>{const a=area(v,rows,ph);a.oninput=()=>on(a.value);return a};
+  const commit=()=>{
+    w.chapters=w.chapters.filter(c=>c.t.trim());w.key=w.key.filter(k=>k.t.trim());w.people=w.people.filter(p=>p.n.trim()||p.d.trim());
+    if(JSON.stringify(w)!==JSON.stringify(g.mem)){snapshot(g,'手動編輯之前');g.mem=copy(w)}
+    g.notes=st.notes;
+  };
+  const body=[];
+  body.push(el('div',{class:'hint'},`記憶簿 ${memText(w).length} 字，其中劇情 ${plotLen(w)} 字（上限 ${capNow()||'不限'}）。舊對話會自動彙總成「章節」接在後面，已寫好的章節不會被改寫。`));
+
+  if(g.pending){
+    const p=g.pending,nm=mergeInto(g.mem,p.j,p.from,p.to),old=new Map(g.mem.people.map(x=>[x.n,x]));
+    const added=nm.people.filter(x=>!old.has(x.n)).map(x=>x.n),changed=nm.people.filter(x=>old.has(x.n)&&old.get(x.n).d!==x.d).map(x=>x.n);
+    const newKeys=nm.key.filter(k=>!g.mem.key.some(x=>x.t===k.t)).map(k=>k.t);
+    const ch=area(nm.chapters[nm.chapters.length-1].t,5);
+    body.push(el('div',{class:'grp-title'},'待確認的彙總'),el('div',{class:'card'},
+      el('div',{class:'hint'},`第 ${p.from+1}～${p.to} 則訊息的新章節（可以先改再套用）`),ch,
+      newKeys.length?el('div',{class:'hint',style:'margin-top:8px'},'新關鍵事件：'+newKeys.join('；')):null,
+      added.length||changed.length?el('div',{class:'hint',style:'margin-top:8px'},(added.length?'新增人物：'+added.join('、')+'　':'')+(changed.length?'更新人物：'+changed.join('、'):'')):null,
+      el('div',{class:'row'},
+        btn('套用',async()=>{commit();if(g.done!==p.from){g.pending=null;await save();return toast('進度已經變了，這份彙總作廢')}
+          await applyMem(g,mergeInto(g.mem,{...p.j,chapter:ch.value},p.from,p.to),p.to,'確認前');await save();memory(g)},'primary'),
+        btn('放棄（晚點再彙總）',async()=>{g.pending=null;g.holdTo=g.msgs.length+8;await save();re()}))));
+  }
+
+  body.push(...field('重要筆記',tx(st.notes,4,v=>{st.notes=v},'例如：明月是二公主、我左手有道疤'),'每回合都會帶上，不會被彙總改動。只屬於這一局'));
+  body.push(...field('前情提要',tx(w.plot,6,v=>{w.plot=v}),'更早的劇情壓縮在這裡。劇情超過上限時，最舊的章節會被併進來'));
+
+  body.push(el('div',{class:'grp-title'},`劇情章節（${w.chapters.length}）　點開可編輯，圖釘＝壓縮時不動`));
+  const chapEls=w.chapters.map((c,i)=>{
+    const ta=tx(c.t,5,v=>{c.t=v;pv.textContent=prev(i,v)});ta.hidden=!st.open[c.id];
+    const prev=(i,v)=>`${i+1}. ${v.replace(/\s+/g,' ').slice(0,26)}`;
+    const pv=el('span',{class:'grow clip'},prev(i,c.t));
+    const pin=ic('pin',e=>{e.stopPropagation();c.pin=!c.pin;pin.classList.toggle('on',c.pin)},'釘選','sm'+(c.pin?' on':''));
+    const del=ic('x',e=>{e.stopPropagation();if(!confirm('刪除這一段？'))return;w.chapters=w.chapters.filter(x=>x!==c);re()},'刪除','sm');
+    return el('div',{class:'lrow',onclick:e=>{if(e.target.closest('textarea'))return;ta.hidden=!ta.hidden;st.open[c.id]=!ta.hidden}},el('div',{class:'top'},pv,pin,del),ta);
+  });
+  body.push(chapEls.length?el('div',{class:'card'},...chapEls):el('div',{class:'hint'},'還沒有章節。累積夠多舊對話就會自動產生。'));
+
+  body.push(el('div',{class:'grp-title'},'關鍵事件（不可逆的大事，不會被壓縮）'));
+  const keyEls=w.key.map(k=>{const i=el('input',{type:'text',value:k.t});i.oninput=()=>{k.t=i.value};return el('div',{class:'row0'},i,ic('x',()=>{w.key=w.key.filter(x=>x!==k);re()},'刪除','sm'))});
+  body.push(el('div',{class:'card'},...keyEls,el('div',{class:'row',style:keyEls.length?'':'margin-top:0'},btn('新增關鍵事件',()=>{w.key.push({id:uid(),t:''});re()}))));
+
+  body.push(el('div',{class:'grp-title'},`人物卡（${w.people.length}）　圖釘＝彙總時原封不動`));
+  for(const p of w.people){
+    const n=el('input',{type:'text',value:p.n,placeholder:'名字'});n.oninput=()=>{p.n=n.value};
+    const pin=ic('pin',()=>{p.pin=!p.pin;pin.classList.toggle('on',p.pin)},'釘選','sm'+(p.pin?' on':''));
+    body.push(el('div',{class:'card pcard'},el('div',{class:'row0'},n,pin,ic('x',()=>{if(!confirm(`刪除「${p.n}」？`))return;w.people=w.people.filter(x=>x!==p);re()},'刪除','sm')),tx(p.d,3,v=>{p.d=v})));
+  }
+  body.push(el('div',{class:'row',style:'margin-top:0'},btn('新增人物',()=>{w.people.push({id:uid(),n:'',d:'',pin:false});re()})));
+
+  body.push(...field('目前狀態',tx(w.state,4,v=>{w.state=v})),...field('未解伏筆',tx(w.hooks,4,v=>{w.hooks=v})));
+
+  body.push(el('div',{class:'row'},
+    btn('立刻彙總',async()=>{if(!ready())return;if(g.pending)return toast('先處理上面待確認的彙總');if(g.msgs.length-S.cfg.keep<=g.done)return toast('舊對話還不夠，不需要彙總');commit();toast('彙總中…');await summarize(g,true);memory(g)}),
+    btn('從頭重建',async()=>{
+      if(!ready())return;commit();
+      const end=g.msgs.length-S.cfg.keep;if(end<6)return toast('舊對話還太少，不用重建');
+      const calls=Math.ceil(end/12);
+      if(!confirm(`把這局前 ${end} 則舊訊息用新方式重新彙總一遍：約 ${calls} 次呼叫，粗估 NT$${Math.max(1,Math.round(calls*0.008*S.cfg.rate))}，要幾分鐘。\n\n現在的記憶簿會先存進版本歷史；釘選的人物會保留，其他章節、關鍵事件、人物卡會重新產生。\n\n開始？`))return;
+      await save();const pr=rebuild(g,m=>{const x=document.getElementById('rbstat');if(x)x.textContent=m});memory(g);await pr;if(document.getElementById('rbstat'))memory(g);
+    })));
+
+  if(g.hist?.length){
+    body.push(el('div',{class:'grp-title'},'版本歷史（點開預覽，最多 6 版）'));
+    body.push(el('div',{class:'card'},...g.hist.map(h=>{
+      const hm=normMem(h.mem),pre=el('div',{class:'detail'},el('div',{style:'white-space:pre-wrap;font-size:13px'},memText(hm)||'（空）'));pre.hidden=true;
+      return el('div',{class:'lrow',onclick:()=>{pre.hidden=!pre.hidden}},el('div',{class:'top'},
+        el('span',{class:'grow'},`${when(h.time)}　${h.why}　劇情 ${plotLen(hm)} 字、${hm.people.length} 人`),
+        btn('還原',async e=>{e.stopPropagation();if(!confirm(`還原到 ${when(h.time)} 的版本？現在的會先存進版本歷史。`))return;
+          snapshot(g,'還原之前');g.mem=copy(hm);g.done=h.done??g.done;g.pending=null;await save();toast('已還原');memory(g)},'tx')),pre);
+    })));
+  }
+
+  screen('記憶簿',()=>chat(g),[btn('儲存',async()=>{commit();await save();toast('已儲存');chat(g)},'primary')],body);
 }
 
 /* 紀錄：只有按過存檔的才留著；g.cur 是目前這局對應的紀錄，之後自動更新 */
 const copy=x=>JSON.parse(JSON.stringify(x));
-const pick=g=>copy({msgs:g.msgs,done:g.done,mem:g.mem,prev:g.prev,notes:g.notes||''});
+const pick=g=>copy({msgs:g.msgs,done:g.done,mem:g.mem,notes:g.notes||''});
 const played=x=>!!x&&x.msgs.some(m=>m.role==='user');
-const use=(g,d,cur)=>Object.assign(g,copy({msgs:d.msgs,done:d.done,mem:d.mem,prev:d.prev,notes:d.notes||''}),{cur,draft:'',director:''});
+const use=(g,d,cur)=>Object.assign(g,copy({msgs:d.msgs,done:d.done,mem:normMem(d.mem),notes:d.notes||''}),{cur,draft:'',director:'',pending:null,holdTo:0});
 function sync(g){const r=g.cur&&(g.saves||[]).find(x=>x.id===g.cur);if(!r)return;
-  const d=pick(g);if(JSON.stringify(d)!==JSON.stringify({msgs:r.msgs,done:r.done,mem:r.mem,prev:r.prev,notes:r.notes}))Object.assign(r,d,{time:Date.now()})}
+  const d=pick(g);if(JSON.stringify(d)!==JSON.stringify({msgs:r.msgs,done:r.done,mem:r.mem,notes:r.notes}))Object.assign(r,d,{time:Date.now()})}
 function record(g,name){g.saves=g.saves||[];const r={id:uid(),name,time:Date.now(),...pick(g)};g.saves.unshift(r);return r}
 async function exportAll(){
   const f=new File([JSON.stringify(S)],`storyroom-${today()}.json`,{type:'application/json'});
   if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){return false}}else el('a',{href:URL.createObjectURL(f),download:f.name}).click();
   S.backupAt=Date.now();await save();return true;
 }
-function migrate(){S.backupAt=S.backupAt||Date.now();for(const g of S.games){g.len=g.len||S.cfg.len||500;g.maxLen=g.maxLen||(g.len<1000?1000:g.len*2);g.saves=g.saves||[];if(g.cur===undefined)g.cur=played(g)?record(g,'原本的進度').id:null}}
+function migrate(){S.backupAt=S.backupAt||Date.now();S.cfg.plotCap??=8000;S.cfg.confirmSum??=false;for(const g of S.games){g.len=g.len||S.cfg.len||500;g.maxLen=g.maxLen||(g.len<1000?1000:g.len*2);g.saves=g.saves||[];normGame(g);if(g.cur===undefined)g.cur=played(g)?record(g,'原本的進度').id:null}}
 const when=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const busyNow=()=>{if(busy){toast('等回覆完再操作');return true}return false};
 const askName=def=>{const v=window.prompt('幫這個紀錄取名',def);return v===null?null:v.trim()||def};
 
-async function fresh(g){Object.assign(g,{msgs:[],done:0,mem:blankMem(),prev:null,cur:null,stash:null,draft:'',notes:'',director:''});open_(g);await save();chat(g)}
+async function fresh(g){Object.assign(g,{msgs:[],done:0,mem:blankMem(),hist:[],pending:null,holdTo:0,cur:null,stash:null,draft:'',notes:'',director:''});open_(g);await save();chat(g)}
 /* 沒存的那一局暫留一份，開新局前先問 */
 function play(g){
   if(busyNow())return;
@@ -406,7 +617,7 @@ function records(g){
     return el('div',{class:'card model',onclick:async()=>{if(busyNow())return;if(!g.cur&&played(g))g.stash=pick(g);use(g,r,r.id);await save();chat(g)}},
       el('div',{class:'grow'},el('b',{},r.name),el('div',{class:'hint clip'},last?last.content.replace(/\*\*/g,'').slice(-60):'（空的）'),el('div',{class:'hint'},when(r.time))),
       small('edit','改名',async()=>{const n=askName(r.name);if(n===null)return;r.name=n;await save();records(g)}),
-      small('x','刪除',async()=>{if(!confirm(`刪除「${r.name}」？無法復原`))return;g.saves=g.saves.filter(x=>x!==r);if(g.cur===r.id)Object.assign(g,{msgs:[],done:0,mem:blankMem(),prev:null,cur:null,draft:'',notes:'',director:''});await save();records(g)}))};
+      small('x','刪除',async()=>{if(!confirm(`刪除「${r.name}」？無法復原`))return;g.saves=g.saves.filter(x=>x!==r);if(g.cur===r.id)Object.assign(g,{msgs:[],done:0,mem:blankMem(),hist:[],pending:null,holdTo:0,cur:null,draft:'',notes:'',director:''});await save();records(g)}))};
   screen(g.title+'的紀錄',home,[],list.length?list.map(row):[el('div',{class:'hint'},'還沒有紀錄。玩的時候按右上角「存檔」就會出現在這裡。')]);
 }
 
@@ -502,13 +713,13 @@ function spending(keepTop){
 
 /* 設定 */
 function settings(){
-  const k=input(getKey(),'password','sk-or-…'),rate=stepper(S.cfg.rate,0.5,1),keep=stepper(S.cfg.keep,1,4),budget=stepper(S.cfg.budget||0,500,0);
-  const keepVals=()=>{try{localStorage.setItem('orkey',k.value.trim())}catch(e){toast('金鑰存不起來，是不是開了私密瀏覽？')}S.cfg.rate=+rate.value||32;S.cfg.budget=Math.max(0,Math.round(+budget.value)||0);S.cfg.keep=Math.max(4,Math.round(+keep.value)||12);return save()};
+  const k=input(getKey(),'password','sk-or-…'),rate=stepper(S.cfg.rate,0.5,1),keep=stepper(S.cfg.keep,1,4),budget=stepper(S.cfg.budget||0,500,0),cap=stepper(S.cfg.plotCap??8000,1000,0),conf=toggle(S.cfg.confirmSum);
+  const keepVals=()=>{try{localStorage.setItem('orkey',k.value.trim())}catch(e){toast('金鑰存不起來，是不是開了私密瀏覽？')}S.cfg.rate=+rate.value||32;S.cfg.budget=Math.max(0,Math.round(+budget.value)||0);S.cfg.plotCap=cap.value===''?8000:Math.max(0,Math.round(+cap.value)||0);S.cfg.confirmSum=conf.on;S.cfg.keep=Math.max(4,Math.round(+keep.value)||12);return save()};
   const file=el('input',{type:'file',accept:'.json,application/json',class:'vh'});
   file.onchange=async()=>{try{const j=JSON.parse(await file.files[0].text());if(!Array.isArray(j.games)||!j.cfg)throw 0;if(!confirm('匯入會蓋掉目前所有遊戲，確定？'))return;S=j;migrate();await save();home()}catch(e){toast('這不是備份檔')}};
   screen('設定',home,[btn('儲存',async()=>{await keepVals();toast('已儲存');home()},'primary')],[
     ...group('連線',[srow('OpenRouter 金鑰',k,'只存在這支手機的瀏覽器，不會放進備份檔',true)]),
-    ...group('記憶',[nav('彙總記憶用的模型',async()=>{await keepVals();picker('sumModel',settings)},{val:shortName(S.cfg.sumModel)||'跟聊天相同',hint:'可以選便宜的；太便宜的可能漏細節'}),srow('保留最近幾則原文',keep,'越多記得越細，也越貴')]),
+    ...group('記憶',[nav('彙總記憶用的模型',async()=>{await keepVals();picker('sumModel',settings)},{val:shortName(S.cfg.sumModel)||'跟聊天相同',hint:'可以選便宜的；太便宜的可能漏細節'}),srow('保留最近幾則原文',keep,'越多記得越細，也越貴'),srow('劇情上限（字）',cap,'劇情超過這個字數，就把最舊的章節壓成前情提要；0＝不壓縮。越大越不容易忘，每回合也越貴'),srow('彙總後先讓我確認',conf,'開了之後，每次自動彙總會先停在記憶簿等你確認才寫入')]),
     ...group('費用',[srow('匯率（台幣／美元）',rate,'換算顯示用，請自己對一下現在匯率'),srow('每月預算（台幣）',budget,'0 表示不設；花費紀錄會顯示用了多少'),nav('花費紀錄',async()=>{await keepVals();spending()})]),
     ...group('資料',[nav('匯出備份',()=>exportAll())]),
     ...group('危險操作',[nav('匯入備份',()=>file.click(),{danger:true,hint:'會蓋掉目前所有遊戲'})]),file]);
