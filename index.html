@@ -584,11 +584,91 @@ const use=(g,d,cur)=>Object.assign(g,copy({msgs:d.msgs,done:d.done,mem:normMem(d
 function sync(g){const r=g.cur&&(g.saves||[]).find(x=>x.id===g.cur);if(!r)return;
   const d=pick(g);if(JSON.stringify(d)!==JSON.stringify({msgs:r.msgs,done:r.done,mem:r.mem,notes:r.notes}))Object.assign(r,d,{time:Date.now()})}
 function record(g,name){g.saves=g.saves||[];const r={id:uid(),name,time:Date.now(),...pick(g)};g.saves.unshift(r);return r}
-async function exportAll(){
-  const f=new File([JSON.stringify(S)],`storyroom-${today()}.json`,{type:'application/json'});
+/* 檔案：iPhone 用分享選單，電腦直接下載 */
+async function shareFile(name,text){
+  const f=new File([text],name,{type:'application/json'});
   if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){return false}}else el('a',{href:URL.createObjectURL(f),download:f.name}).click();
+  return true;
+}
+async function exportAll(){
+  if(!await shareFile(`storyroom-${today()}.json`,JSON.stringify(S)))return false;
   S.backupAt=Date.now();await save();return true;
 }
+const fileSafe=t=>String(t).replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,40)||'save';
+/* 單一存檔：帶著遊戲設定，別人匯入就能玩 */
+async function exportSave(g,r){
+  if(r)sync(g);else r={id:uid(),name:'目前進度 '+when(Date.now()),time:Date.now(),...pick(g)};
+  const data={app:'storyroom',kind:'save',v:1,
+    game:{gid:g.id,title:g.title,prompt:g.prompt||'',scene:g.scene||'',first:g.first||'',len:g.len,maxLen:g.maxLen},
+    save:{sid:r.id,name:r.name,time:r.time,msgs:r.msgs,done:r.done,mem:r.mem,notes:r.notes||''}};
+  if(await shareFile(`${fileSafe(g.title)}-${fileSafe(r.name)}-${today()}.json`,JSON.stringify(data)))toast('已匯出這個存檔');
+}
+function exportPage(){
+  const turns=ms=>ms.filter(m=>m.role==='user').length;
+  const gs=S.games.flatMap(g=>{
+    const rows=[];
+    if(played(g)&&!g.cur)rows.push(nav('目前進度（還沒存檔）',()=>exportSave(g,null),{hint:`${turns(g.msgs)} 回合`}));
+    for(const r of g.saves||[])rows.push(nav(r.name,()=>exportSave(g,r),{hint:`${when(r.time)} · ${turns(r.msgs)} 回合`+(r.id===g.cur?' · 目前進行中':'')}));
+    return rows.length?group(g.title,rows):[];
+  });
+  screen('匯出',settings,[],[
+    ...group('完整備份',[nav('全部匯出',async()=>{if(await exportAll())toast('已匯出完整備份')},{hint:`${S.games.length} 個遊戲、所有存檔和設定。換手機或當保險用`})]),
+    el('div',{class:'hint sec'},'只匯出一個存檔（點哪個就匯出哪個，會帶著遊戲設定）'),...gs]);
+}
+
+/* ---- 匯入單一存檔：只新增，不會蓋掉任何東西 ---- */
+const S_=v=>typeof v==='string'?v:'',N_=v=>Number.isFinite(+v)?+v:0;
+function cleanMsg(m){
+  if(!m||(m.role!=='user'&&m.role!=='assistant')||typeof m.content!=='string')return null;
+  const o={role:m.role,content:m.content};
+  if(m.open)o.open=true;if(typeof m.model==='string')o.model=m.model;if(typeof m.dir==='string')o.dir=m.dir;
+  if(Array.isArray(m.vers)){const v=m.vers.filter(x=>x&&typeof x.content==='string').map(x=>({content:x.content,model:S_(x.model)}));if(v.length){o.vers=v;o.vi=Math.min(Math.max(0,Math.round(N_(m.vi))),v.length-1)}}
+  return o;
+}
+function cleanMem(m){
+  m=normMem(m);
+  return{plot:m.plot,
+    chapters:m.chapters.filter(c=>c&&typeof c.t==='string').map(c=>({id:S_(c.id)||uid(),t:c.t,from:N_(c.from),to:N_(c.to),pin:!!c.pin})),
+    people:m.people.filter(p=>p&&typeof p.n==='string').map(p=>({id:S_(p.id)||uid(),n:p.n,d:S_(p.d),pin:!!p.pin,...(p.legacy?{legacy:true}:{})})),
+    key:m.key.filter(k=>k&&typeof k.t==='string').map(k=>({id:S_(k.id)||uid(),t:k.t})),state:m.state,hooks:m.hooks};
+}
+async function importSave(text){
+  let j;try{j=JSON.parse(text)}catch(e){return toast('這不是存檔檔案')}
+  if(Array.isArray(j?.games)&&j.cfg)return toast('這是完整備份，請用「危險操作 → 匯入完整備份」');
+  if(j?.app!=='storyroom'||j.kind!=='save'||!/^[\w-]{1,40}$/.test(S_(j.game?.gid))||!Array.isArray(j.save?.msgs))return toast('這不是說書房的存檔檔案');
+  const msgs=j.save.msgs.map(cleanMsg);if(!msgs.length||msgs.some(m=>!m))return toast('存檔內容有問題，已取消');
+  const gm=j.game;if(!S_(gm.title).trim()||!S_(gm.prompt).trim())return toast('遊戲設定不完整，已取消');
+  const done=Math.min(Math.max(0,Math.round(N_(j.save.done))),msgs.length);
+  let sid=S_(j.save.sid)||uid();
+  const dup=S.games.flatMap(g=>g.saves||[]).find(r=>r.id===sid);
+  if(dup&&!confirm(`你已經有這個存檔了：「${dup.name}」。\n還要再加一份嗎？`))return;
+  if(dup)sid=uid();
+  let g=S.games.find(x=>x.id===gm.gid),created=false;
+  if(!g){
+    const n=Math.max(100,Math.round(N_(gm.len))||500);
+    g={id:gm.gid,title:S_(gm.title).trim(),prompt:S_(gm.prompt),scene:S_(gm.scene),first:S_(gm.first),len:n,maxLen:Math.max(n,Math.round(N_(gm.maxLen))||1000),msgs:[],cost:0,done:0,mem:blankMem(),hist:[],pending:null,holdTo:0,saves:[],cur:null,notes:''};
+    open_(g);S.games.push(g);created=true;
+  }
+  g.saves=g.saves||[];
+  g.saves.unshift({id:sid,name:S_(j.save.name).trim()||'匯入的存檔',time:Date.now(),msgs,done,mem:cleanMem(j.save.mem),notes:S_(j.save.notes)});
+  await save();toast(created?`已建立遊戲「${g.title}」，存檔加進紀錄了`:`存檔已加進「${g.title}」的紀錄`);home();
+}
+
+/* ---- 匯入完整備份：會蓋掉全部，所以要過三關 ---- */
+async function importFull(text){
+  let j;try{j=JSON.parse(text)}catch(e){return toast('這不是備份檔')}
+  if(j?.kind==='save')return toast('這是單一存檔，請用「資料 → 匯入存檔」');
+  if(!Array.isArray(j?.games)||!j.cfg)return toast('這不是備份檔');
+  const cnt=x=>({g:x.games.length,s:x.games.reduce((t,g)=>t+(g.saves||[]).length,0)}),a=cnt(S),b=cnt(j);
+  if(!confirm(`第 2 道確認\n\n這個備份有 ${b.g} 個遊戲、${b.s} 個存檔。\n你手機上現在有 ${a.g} 個遊戲、${a.s} 個存檔，會被它全部取代。\n\n要繼續嗎？`))return;
+  if(confirm('建議先把現在的資料匯出一份當保險。\n\n按「確定」先匯出，按「取消」跳過。')){
+    if(!await exportAll()&&!confirm('匯出沒有完成。不備份，直接蓋掉現在的資料？'))return;
+  }
+  const w=window.prompt('最後一道：輸入「覆蓋」兩個字才會執行');
+  if(w===null||w.trim()!=='覆蓋')return toast('已取消，資料沒動');
+  S=j;migrate();await save();toast('已匯入備份');home();
+}
+const pickFile=(inp,fn)=>{inp.onchange=async()=>{const f=inp.files[0];inp.value='';if(!f)return;if(f.size>30e6)return toast('檔案太大');try{await fn(await f.text())}catch(e){toast('讀檔失敗：'+e.message)}}};
 function migrate(){S.backupAt=S.backupAt||Date.now();S.cfg.plotCap??=8000;S.cfg.confirmSum??=false;for(const g of S.games){g.len=g.len||S.cfg.len||500;g.maxLen=g.maxLen||(g.len<1000?1000:g.len*2);g.saves=g.saves||[];normGame(g);if(g.cur===undefined)g.cur=played(g)?record(g,'原本的進度').id:null}}
 const when=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const busyNow=()=>{if(busy){toast('等回覆完再操作');return true}return false};
@@ -715,14 +795,14 @@ function spending(keepTop){
 function settings(){
   const k=input(getKey(),'password','sk-or-…'),rate=stepper(S.cfg.rate,0.5,1),keep=stepper(S.cfg.keep,1,4),budget=stepper(S.cfg.budget||0,500,0),cap=stepper(S.cfg.plotCap??8000,1000,0),conf=toggle(S.cfg.confirmSum);
   const keepVals=()=>{try{localStorage.setItem('orkey',k.value.trim())}catch(e){toast('金鑰存不起來，是不是開了私密瀏覽？')}S.cfg.rate=+rate.value||32;S.cfg.budget=Math.max(0,Math.round(+budget.value)||0);S.cfg.plotCap=cap.value===''?8000:Math.max(0,Math.round(+cap.value)||0);S.cfg.confirmSum=conf.on;S.cfg.keep=Math.max(4,Math.round(+keep.value)||12);return save()};
-  const file=el('input',{type:'file',accept:'.json,application/json',class:'vh'});
-  file.onchange=async()=>{try{const j=JSON.parse(await file.files[0].text());if(!Array.isArray(j.games)||!j.cfg)throw 0;if(!confirm('匯入會蓋掉目前所有遊戲，確定？'))return;S=j;migrate();await save();home()}catch(e){toast('這不是備份檔')}};
+  const fileSave=el('input',{type:'file',accept:'.json,application/json',class:'vh'}),fileFull=el('input',{type:'file',accept:'.json,application/json',class:'vh'});
+  pickFile(fileSave,importSave);pickFile(fileFull,importFull);
   screen('設定',home,[btn('儲存',async()=>{await keepVals();toast('已儲存');home()},'primary')],[
     ...group('連線',[srow('OpenRouter 金鑰',k,'只存在這支手機的瀏覽器，不會放進備份檔',true)]),
     ...group('記憶',[nav('彙總記憶用的模型',async()=>{await keepVals();picker('sumModel',settings)},{val:shortName(S.cfg.sumModel)||'跟聊天相同',hint:'可以選便宜的；太便宜的可能漏細節'}),srow('保留最近幾則原文',keep,'越多記得越細，也越貴'),srow('劇情上限（字）',cap,'劇情超過這個字數，就把最舊的章節壓成前情提要；0＝不壓縮。越大越不容易忘，每回合也越貴'),srow('彙總後先讓我確認',conf,'開了之後，每次自動彙總會先停在記憶簿等你確認才寫入')]),
     ...group('費用',[srow('匯率（台幣／美元）',rate,'換算顯示用，請自己對一下現在匯率'),srow('每月預算（台幣）',budget,'0 表示不設；花費紀錄會顯示用了多少'),nav('花費紀錄',async()=>{await keepVals();spending()})]),
-    ...group('資料',[nav('匯出備份',()=>exportAll())]),
-    ...group('危險操作',[nav('匯入備份',()=>file.click(),{danger:true,hint:'會蓋掉目前所有遊戲'})]),file]);
+    ...group('資料',[nav('匯出',async()=>{await keepVals();exportPage()},{hint:'完整備份，或只匯出某一個存檔'}),nav('匯入存檔',()=>fileSave.click(),{hint:'只新增，不會蓋掉現有資料'})]),
+    ...group('危險操作',[nav('匯入完整備份',()=>{if(confirm('第 1 道確認\n\n匯入完整備份會把手機上現在所有遊戲、存檔、設定全部蓋掉，而且不能復原。\n\n真的要選備份檔嗎？'))fileFull.click()},{danger:true,hint:'會蓋掉目前所有資料，要確認三次'})]),fileSave,fileFull]);
 }
 
 load().then(async()=>{migrate();await save();home()});
