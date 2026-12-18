@@ -121,6 +121,14 @@ main>label:first-child{margin-top:6px}
 .lrow.open .chev{transform:rotate(90deg)}
 .detail{margin-top:10px;padding-left:12px;border-left:2px solid var(--line2);color:#c4c4c8;font-size:14px}
 .row0{display:flex;gap:4px;align-items:center;margin-bottom:6px}
+.msum .stats{display:flex;gap:6px;justify-content:space-between}
+.msum .stats div{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.msum .stats b{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.msum .stats span{font-size:12px;color:var(--dim)}
+.msum .bar{height:5px;background:#2a2a2e;border-radius:9px;margin:12px 0 8px;overflow:hidden}
+.msum .bar i{display:block;height:100%;background:var(--acc);border-radius:9px}
+.lrow .top .grow b{display:block;font-size:15px}
+.lrow .detail input{margin-bottom:8px}
 .pcard{padding:10px 12px}
 .lrow .top button.ic{flex:none}
 .lrow textarea{margin-top:8px}
@@ -506,9 +514,16 @@ function memory(g,st){
     if(JSON.stringify(w)!==JSON.stringify(g.mem)){snapshot(g,'手動編輯之前');g.mem=copy(w)}
     g.notes=st.notes;
   };
-  const body=[];
-  body.push(el('div',{class:'hint'},`記憶簿 ${memText(w).length} 字，其中劇情 ${plotLen(w)} 字（上限 ${capNow()||'不限'}）。舊對話會自動彙總成「章節」接在後面，已寫好的章節不會被改寫。`));
-
+  const body=[],tabPlot=[],tabPeople=[],tabNow=[],tabNote=[],adv=[];
+  st.tab=st.tab||'plot';
+  const pct=capNow()?Math.min(100,Math.round(plotLen(w)/capNow()*100)):0;
+  body.push(el('div',{class:'card msum'},
+    el('div',{class:'stats'},
+      el('div',{},el('b',{},String(g.done)),el('span',{},`/ ${g.msgs.length} 則已記`)),
+      el('div',{},el('b',{},String(plotLen(w))),el('span',{},capNow()?`字劇情（上限 ${capNow()}）`:'字劇情（不限）')),
+      el('div',{},el('b',{},String(w.people.length)),el('span',{},'位人物'))),
+    capNow()?el('div',{class:'bar'},el('i',{style:`width:${pct}%`})):null,
+    el('div',{class:'hint'},'舊對話會自動彙總成章節接在後面，已寫好的章節不會被改寫。')));
   if(g.pending){
     const p=g.pending,nm=mergeInto(g.mem,p.j,p.from,p.to),old=new Map(g.mem.people.map(x=>[x.n,x]));
     const added=nm.people.filter(x=>!old.has(x.n)).map(x=>x.n),changed=nm.people.filter(x=>old.has(x.n)&&old.get(x.n).d!==x.d).map(x=>x.n);
@@ -524,10 +539,10 @@ function memory(g,st){
         btn('放棄（晚點再彙總）',async()=>{g.pending=null;g.holdTo=g.msgs.length+8;await save();re()}))));
   }
 
-  body.push(...field('重要筆記',tx(st.notes,4,v=>{st.notes=v},'例如：明月是二公主、我左手有道疤'),'每回合都會帶上，不會被彙總改動。只屬於這一局'));
-  body.push(...field('前情提要',tx(w.plot,6,v=>{w.plot=v}),'更早的劇情壓縮在這裡。劇情超過上限時，最舊的章節會被併進來'));
 
-  body.push(el('div',{class:'grp-title'},`劇情章節（${w.chapters.length}）　點開可編輯，圖釘＝壓縮時不動`));
+  tabNote.push(...field('重要筆記',tx(st.notes,6,v=>{st.notes=v},'例如：明月是二公主、我左手有道疤'),'每回合都會帶上，不會被彙總改動。只屬於這一局'));
+  tabPlot.push(...field('前情提要',tx(w.plot,6,v=>{w.plot=v}),'更早的劇情壓縮在這裡。劇情超過上限時，最舊的章節會被併進來'));
+  tabPlot.push(el('div',{class:'grp-title'},`劇情章節（${w.chapters.length}）　點開可編輯，圖釘＝壓縮時不動`));
   const chapEls=w.chapters.map((c,i)=>{
     const ta=tx(c.t,5,v=>{c.t=v;pv.textContent=prev(i,v)});ta.hidden=!st.open[c.id];
     const prev=(i,v)=>`${i+1}. ${v.replace(/\s+/g,' ').slice(0,26)}`;
@@ -536,23 +551,31 @@ function memory(g,st){
     const del=ic('x',e=>{e.stopPropagation();if(!confirm('刪除這一段？'))return;w.chapters=w.chapters.filter(x=>x!==c);re()},'刪除','sm');
     return el('div',{class:'lrow',onclick:e=>{if(e.target.closest('textarea'))return;ta.hidden=!ta.hidden;st.open[c.id]=!ta.hidden}},el('div',{class:'top'},pv,pin,del),ta);
   });
-  body.push(chapEls.length?el('div',{class:'card'},...chapEls):el('div',{class:'hint'},'還沒有章節。累積夠多舊對話就會自動產生。'));
+  tabPlot.push(chapEls.length?el('div',{class:'card'},...chapEls):el('div',{class:'hint'},'還沒有章節。累積夠多舊對話就會自動產生。'));
 
-  body.push(el('div',{class:'grp-title'},'關鍵事件（不可逆的大事，不會被壓縮）'));
+
+  tabNow.push(el('div',{class:'grp-title'},'關鍵事件（不可逆的大事，不會被壓縮）'));
   const keyEls=w.key.map(k=>{const i=el('input',{type:'text',value:k.t});i.oninput=()=>{k.t=i.value};return el('div',{class:'row0'},i,ic('x',()=>{w.key=w.key.filter(x=>x!==k);re()},'刪除','sm'))});
-  body.push(el('div',{class:'card'},...keyEls,el('div',{class:'row',style:keyEls.length?'':'margin-top:0'},btn('新增關鍵事件',()=>{w.key.push({id:uid(),t:''});re()}))));
+  tabNow.push(el('div',{class:'card'},...keyEls,el('div',{class:'row',style:keyEls.length?'':'margin-top:0'},btn('新增關鍵事件',()=>{w.key.push({id:uid(),t:''});re()}))));
+  tabNow.push(...field('目前狀態',tx(w.state,4,v=>{w.state=v})),...field('未解伏筆',tx(w.hooks,4,v=>{w.hooks=v})));
 
-  body.push(el('div',{class:'grp-title'},`人物卡（${w.people.length}）　圖釘＝彙總時原封不動`));
-  for(const p of w.people){
-    const n=el('input',{type:'text',value:p.n,placeholder:'名字'});n.oninput=()=>{p.n=n.value};
-    const pin=ic('pin',()=>{p.pin=!p.pin;pin.classList.toggle('on',p.pin)},'釘選','sm'+(p.pin?' on':''));
-    body.push(el('div',{class:'card pcard'},el('div',{class:'row0'},n,pin,ic('x',()=>{if(!confirm(`刪除「${p.n}」？`))return;w.people=w.people.filter(x=>x!==p);re()},'刪除','sm')),tx(p.d,3,v=>{p.d=v})));
-  }
-  body.push(el('div',{class:'row',style:'margin-top:0'},btn('新增人物',()=>{w.people.push({id:uid(),n:'',d:'',pin:false});re()})));
+  tabPeople.push(el('div',{class:'hint'},'點一位展開編輯。圖釘＝彙總時原封不動。'));
+  const prow=w.people.map(p=>{
+    const n=el('input',{type:'text',value:p.n,placeholder:'名字'}),d=tx(p.d,4,v=>{p.d=v;sub.textContent=v.replace(/\s+/g,' ')||'（沒有描述）'},'人物描述');
+    const chev=el('span',{class:'chev'});chev.innerHTML=svg('chev');
+    const nm=el('b',{},p.n||'（未命名）'),sub=el('div',{class:'hint clip'},p.d.replace(/\s+/g,' ')||'（沒有描述）');
+    n.oninput=()=>{p.n=n.value;nm.textContent=n.value||'（未命名）'};
+    const pin=ic('pin',e=>{e.stopPropagation();p.pin=!p.pin;pin.classList.toggle('on',p.pin)},'釘選','sm'+(p.pin?' on':''));
+    const det=el('div',{class:'detail'},n,d,el('div',{class:'row'},btn('刪除這位',()=>{if(!confirm(`刪除「${p.n}」？`))return;w.people=w.people.filter(x=>x!==p);re()},'danger')));
+    det.hidden=!st.open[p.id];
+    const row=el('div',{class:'lrow'+(st.open[p.id]?' open':''),onclick:e=>{if(e.target.closest('.detail'))return;det.hidden=!det.hidden;st.open[p.id]=!det.hidden;row.classList.toggle('open',!det.hidden)}},
+      el('div',{class:'top'},el('div',{class:'grow',style:'min-width:0'},nm,sub),pin,chev),det);
+    return row;
+  });
+  tabPeople.push(prow.length?el('div',{class:'card'},...prow):el('div',{class:'hint'},'還沒有人物。彙總時會自動新增，也可以自己加。'));
+  tabPeople.push(el('div',{class:'row',style:'margin-top:10px'},btn('新增人物',()=>{const id=uid();w.people.push({id,n:'',d:'',pin:false});st.open[id]=true;re()})));
 
-  body.push(...field('目前狀態',tx(w.state,4,v=>{w.state=v})),...field('未解伏筆',tx(w.hooks,4,v=>{w.hooks=v})));
-
-  body.push(el('div',{class:'row'},
+  adv.push(el('div',{class:'row'},
     btn('立刻彙總',async()=>{if(!ready())return;if(g.pending)return toast('先處理上面待確認的彙總');if(g.msgs.length-S.cfg.keep<=g.done)return toast('舊對話還不夠，不需要彙總');commit();toast('彙總中…');await summarize(g,true);memory(g)}),
     btn('從頭重建',async()=>{
       if(!ready())return;commit();
@@ -563,8 +586,8 @@ function memory(g,st){
     })));
 
   if(g.hist?.length){
-    body.push(el('div',{class:'grp-title'},'版本歷史（點開預覽，最多 6 版）'));
-    body.push(el('div',{class:'card'},...g.hist.map(h=>{
+    adv.push(el('div',{class:'grp-title'},'版本歷史（點開預覽，最多 6 版）'));
+    adv.push(el('div',{class:'card'},...g.hist.map(h=>{
       const hm=normMem(h.mem),pre=el('div',{class:'detail'},el('div',{style:'white-space:pre-wrap;font-size:13px'},memText(hm)||'（空）'));pre.hidden=true;
       return el('div',{class:'lrow',onclick:()=>{pre.hidden=!pre.hidden}},el('div',{class:'top'},
         el('span',{class:'grow'},`${when(h.time)}　${h.why}　劇情 ${plotLen(hm)} 字、${hm.people.length} 人`),
@@ -572,6 +595,13 @@ function memory(g,st){
           snapshot(g,'還原之前');g.mem=copy(hm);g.done=h.done??g.done;g.pending=null;await save();toast('已還原');memory(g)},'tx')),pre);
     })));
   }
+
+
+  const tabs=[['plot','劇情',w.chapters.length],['people','人物',w.people.length],['now','現況',w.key.length],['note','筆記',st.notes.trim()?'●':'']];
+  body.push(el('div',{class:'seg'},...tabs.map(([k,t,c])=>el('button',{class:st.tab===k?'on':'',onclick:()=>{st.tab=k;re()}},t+(c!==''&&c!==0?` ${c}`:'')))));
+  body.push(...({plot:tabPlot,people:tabPeople,now:tabNow,note:tabNote}[st.tab]));
+  body.push(...group('',[nav(st.adv?'收起進階':'進階',()=>{st.adv=!st.adv;re()},{hint:'立刻彙總、從頭重建、版本紀錄'})]));
+  if(st.adv)body.push(...adv);
 
   screen('記憶簿',()=>chat(g),[btn('儲存',async()=>{commit();await save();toast('已儲存');chat(g)},'primary')],body);
 }
