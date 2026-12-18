@@ -12,14 +12,14 @@
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{height:100%;background:var(--bg);color:var(--text);font:16px/1.7 -apple-system,"PingFang TC",sans-serif}
-#app{height:100dvh;display:flex;flex-direction:column;max-width:640px;margin:0 auto;padding-top:env(safe-area-inset-top)}
+#app{height:100dvh;display:flex;flex-direction:column;max-width:640px;margin:0 auto;padding-top:calc(env(safe-area-inset-top) + 10px)}
 header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
 header h1{flex:1;font-size:17px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 main{position:relative;flex:1;overflow-y:auto;padding:12px;-webkit-overflow-scrolling:touch}
 footer{position:relative;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
-button,select{font:inherit;font-size:15px;line-height:1.4;color:var(--text);background:transparent;border:1px solid var(--line2);border-radius:12px;padding:6px 14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,transform .1s,border-color .15s,color .15s}
-button:active{transform:scale(.96);background:rgba(255,255,255,.08)}
+button,select{font:inherit;font-size:15px;line-height:1.4;color:var(--text);background:transparent;border:1px solid var(--line2);border-radius:12px;padding:6px 14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;touch-action:manipulation;transition:background .25s ease,transform .3s cubic-bezier(.2,.9,.3,1.3),border-color .2s,color .2s}
+button:active{transform:scale(.95);background:rgba(255,255,255,.08);transition:background .06s,transform .08s ease-out,border-color .2s,color .2s}
 button.primary{background:var(--acc);border-color:var(--acc);color:var(--ink);font-weight:600}
 button.primary:active{background:#e6a557}
 button.danger{color:var(--red);border-color:rgba(255,107,107,.35)}
@@ -129,6 +129,20 @@ main>label:first-child{margin-top:6px}
 .msum .bar i{display:block;height:100%;background:var(--acc);border-radius:9px}
 .lrow .top .grow b{display:block;font-size:15px}
 .lrow .detail input{margin-bottom:8px}
+/* 動畫 */
+@keyframes inR{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes inL{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+@keyframes inF{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:translateY(-4px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes drop{from{opacity:0;transform:translateY(-10px) scale(.98)}to{opacity:1;transform:none}}
+main.go-fwd{animation:inR .26s cubic-bezier(.2,.8,.2,1)}
+main.go-back{animation:inL .26s cubic-bezier(.2,.8,.2,1)}
+main.go-fade{animation:inF .22s ease-out}
+.row.menu:not([hidden]){animation:pop .16s ease-out;transform-origin:top right}
+#toast.show{animation:drop .22s cubic-bezier(.2,.8,.2,1)}
+.card.game,.srow.nav,.model{transition:background .25s ease,transform .25s ease}
+.card.game:active{transform:scale(.985)}
+@media (prefers-reduced-motion:reduce){main,.row.menu,#toast{animation:none!important}}
 .pcard{padding:10px 12px}
 .lrow .top button.ic{flex:none}
 .lrow textarea{margin-top:8px}
@@ -172,8 +186,13 @@ function nav(label,fn,o={}){const r=el('div',{class:'srow nav'+(o.danger?' dange
 function toggle(on){const b=el('button',{class:'sw'+(on?' on':''),role:'switch','aria-checked':String(!!on)});b.on=!!on;b.onclick=()=>{b.on=!b.on;b.classList.toggle('on',b.on);b.setAttribute('aria-checked',String(b.on))};return b}
 function stepper(v,step,min){const i=el('input',{type:'number',inputmode:'decimal',step:'any',value:v});const bump=d=>{i.value=Math.max(min,Math.round(((+i.value||0)+d)*100)/100)};
   const w=el('div',{class:'step'},ic('minus',()=>bump(-step),'減少','sq'),i,ic('plus',()=>bump(step),'增加','sq'));Object.defineProperty(w,'value',{get:()=>i.value});return w}
-function toast(t){const b=document.getElementById('toast');b.textContent=t;b.style.display='block';clearTimeout(b.h);b.h=setTimeout(()=>b.style.display='none',4500)}
-function screen(title,back,right,body,foot){app.replaceChildren(el('header',{},back?ic('back',back,'返回'):null,el('h1',{},title),...(right||[])),el('main',{},...body),...(foot?[el('footer',{},foot)]:[]))}
+function toast(t){const b=document.getElementById('toast');b.textContent=t;b.style.display='none';b.classList.remove('show');void b.offsetWidth;b.style.display='block';b.classList.add('show');clearTimeout(b.h);b.h=setTimeout(()=>b.style.display='none',4500)}
+let lastScr=null;
+function screen(title,back,right,body,foot){app.replaceChildren(el('header',{},back?ic('back',back,'返回'):null,el('h1',{},title),...(right||[])),el('main',{},...body),...(foot?[el('footer',{},foot)]:[]));
+  const m=app.querySelector('main'),d=back?1:0;
+  if(lastScr&&(lastScr.t!==title||lastScr.d!==d)){m.classList.add(d>lastScr.d?'go-fwd':d<lastScr.d?'go-back':'go-fade')}
+  lastScr={t:title,d};
+}
 const field=(label,node,hint)=>[el('label',{},label),node,hint?el('div',{class:'hint'},hint):null].filter(Boolean);
 const area=(v,rows,ph)=>el('textarea',{rows,placeholder:ph||'',value:v||''});
 const input=(v,type,ph)=>el('input',{type:type||'text',placeholder:ph||'',value:v??''});
