@@ -728,11 +728,12 @@ async function fresh(g){Object.assign(g,{msgs:[],done:0,mem:blankMem(),hist:[],p
 /* 沒存的那一局暫留一份，開新局前先問 */
 function play(g){
   if(busyNow())return;
-  const left=!g.cur&&played(g)?pick(g):g.stash;
+  const unsaved=(!g.cur&&played(g))||dirty(g),link=unsaved&&g.cur?g.cur:null;
+  const left=unsaved?pick(g):g.stash;
   if(!left)return fresh(g);
   const last=left.msgs[left.msgs.length-1];
   screen(g.title,home,[],[el('div',{class:'card'},el('b',{},'上一局還沒存'),el('div',{class:'hint clip'},last.content.replace(/\*\*/g,'').slice(-60)),
-    el('div',{class:'row'},btn('繼續上一局',async()=>{use(g,left,null);g.stash=null;await save();chat(g)},'primary'),btn('開新局（丟掉上一局）',()=>fresh(g),'danger')))]);
+    el('div',{class:'row'},btn('繼續上一局',async()=>{use(g,left,link);g.stash=null;await save();chat(g)},'primary'),btn('開新局（丟掉上一局）',()=>fresh(g),'danger')))]);
 }
 async function leave(g){
   if(busy)busy.abort();
