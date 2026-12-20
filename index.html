@@ -403,7 +403,47 @@ function snapshot(g,why){
 }
 
 /* 叫模型替「新劇情」寫一個章節，並更新人物、狀態、伏筆 */
+/* 解析模型回的 JSON：去掉程式碼框和多餘文字；被截斷或有換行時盡量修好 */
+function closeUp(src){
+  let out='',st=[],ins=false,esc=false;
+  for(const c of src){
+    if(ins){
+      if(esc){esc=false;out+=c;continue}
+      if(c==='\\'){esc=true;out+=c;continue}
+      if(c==='"'){ins=false;out+=c;continue}
+      out+=c==='\n'?'\\n':c==='\r'?'':c==='\t'?'\\t':c;continue;
+    }
+    if(c==='"'){ins=true;out+=c;continue}
+    if(c==='{'||c==='['){st.push(c);out+=c;continue}
+    if(c==='}'||c===']'){if(!st.length)break;st.pop();out+=c;if(!st.length)break;continue}
+    out+=c;
+  }
+  if(ins)out+='"';
+  out=out.replace(/[,:\s]+$/,'');
+  return out+st.reverse().map(c=>c==='{'?'}':']').join('');
+}
+function parseJ(t){
+  t=String(t||'').replace(/```(?:json)?/gi,'');
+  const a=t.indexOf('{');if(a<0)throw new Error('模型沒有回 JSON');
+  const b=t.lastIndexOf('}');
+  try{return{j:JSON.parse(b>a?t.slice(a,b+1):t.slice(a)),fixed:false}}catch(e){}
+  let cut=t.slice(a);
+  for(let i=0;i<80;i++){
+    try{const j=JSON.parse(closeUp(cut));if(j&&typeof j==='object')return{j,fixed:true}}catch(e){}
+    const k=cut.lastIndexOf(',');if(k<0)break;cut=cut.slice(0,k);
+  }
+  throw new Error('JSON 無法修復');
+}
+const pe=m=>Object.assign(new Error(m),{parse:true});
 async function sumStep(g,part){
+  try{return await sumStep1(g,part,false)}
+  catch(e){
+    if(!e.parse)throw e;
+    try{return await sumStep1(g,part,true)}
+    catch(e2){if(e2.parse)e2.message+='（已自動重試一次）';throw e2}
+  }
+}
+async function sumStep1(g,part,lite){
   const m=g.mem,last=m.chapters[m.chapters.length-1];
   const turns=Math.max(1,part.filter(x=>x.role==='user').length);
   const prompt=`你負責維護一個文字冒險遊戲的記憶簿。下面是「新劇情」，請只輸出 JSON：
@@ -411,7 +451,7 @@ async function sumStep(g,part){
 
 chapter：只替「新劇情」寫一段摘要，約 ${Math.max(120,turns*50)}～${Math.max(200,turns*85)} 字。依時間順序，保留人名、地點、數字、物品、承諾、決定與結果；不抒情，不重複前面章節已有的內容，不要重述舊劇情。
 key：新劇情中發生的「不可逆大事」（死亡、結盟或決裂、契約、重大秘密被揭穿、能力或身分改變、重要物品得失），每條一句；沒有就給空陣列。
-people：完整的人物名單（現有的加新出現的），每人一張卡：n 是名字（沿用現有卡片的名字，不要換稱呼），d 是身分、稱謂、性格、與玩家的關係、知道哪些事。現有人物若沒有新資訊，d 照抄。
+${lite?'people：只列「新出現」或「資訊有變動」的人物（沒變的不用列，請盡量精簡），每人一張卡：n 是名字（沿用現有卡片的名字，不要換稱呼），d 是身分、稱謂、性格、與玩家的關係、知道哪些事。':'people：完整的人物名單（現有的加新出現的），每人一張卡：n 是名字（沿用現有卡片的名字，不要換稱呼），d 是身分、稱謂、性格、與玩家的關係、知道哪些事。現有人物若沒有新資訊，d 照抄。'}
 state：最新的時間、地點、在場人物、傷勢、物品、正在做的事。
 hooks：尚未解決的伏筆、約定、威脅（延續現有的並更新）。
 不要編造。
@@ -428,11 +468,17 @@ ${JSON.stringify(m.people.map(p=>({n:p.n,d:p.d})))}
 新劇情：
 ${part.map(x=>(x.role==='user'?'玩家：':'主持人：')+x.content).join('\n\n')}`;
   const sm=S.cfg.sumModel||S.cfg.model;
-  const r=await call({model:sm,messages:[{role:'user',content:prompt}],max_tokens:8000});
+  const r=await call({model:sm,messages:[{role:'user',content:prompt}],max_tokens:16000});
   spend(g,sm,r.cost,false);
-  const j=JSON.parse(r.text.slice(r.text.indexOf('{'),r.text.lastIndexOf('}')+1));
+  let P;try{P=parseJ(r.text)}catch(e){throw pe(r.finish==='length'?'回覆太長被截斷':'回覆格式錯誤：'+e.message)}
+  const j=P.j;
+  if(P.fixed){
+    if(!Array.isArray(j.key))throw pe('回覆被截斷');
+    if(Array.isArray(j.people)&&j.people.length)j.people.pop();
+  }
+  j._partial=lite;
   const raw=part.reduce((t,x)=>t+x.content.length,0);
-  if(str(j.chapter).trim().length<Math.min(60,raw*0.03))throw new Error('章節太短，已拒絕（原本的記憶沒動）');
+  if(str(j.chapter).trim().length<Math.min(60,raw*0.03))throw pe('章節太短，已拒絕（原本的記憶沒動）');
   return j;
 }
 
@@ -446,7 +492,7 @@ function mergeInto(mem,j,from,to){
     for(const p of j.people){const nm=str(p?.n).trim();if(!nm||seen.has(nm))continue;seen.add(nm);const o=old.get(nm);
       out.push(o?.pin?o:{id:o?.id||uid(),n:nm,d:str(p.d).trim()||o?.d||'',pin:!!o?.pin})}
     const got=out.length>0;
-    for(const o of n.people)if(!seen.has(o.n)&&!(o.legacy&&got&&!o.pin))out.push(o);
+    for(const o of n.people)if(!seen.has(o.n)&&!(o.legacy&&got&&!o.pin&&!j._partial))out.push(o);
     n.people=out;
   }
   const st=str(j.state).trim(),hk=str(j.hooks).trim();
