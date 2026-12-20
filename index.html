@@ -468,7 +468,10 @@ ${JSON.stringify(m.people.map(p=>({n:p.n,d:p.d})))}
 新劇情：
 ${part.map(x=>(x.role==='user'?'玩家：':'主持人：')+x.content).join('\n\n')}`;
   const sm=S.cfg.sumModel||S.cfg.model;
-  const r=await call({model:sm,messages:[{role:'user',content:prompt}],max_tokens:16000});
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),120000);let r;
+  try{r=await call({model:sm,messages:[{role:'user',content:prompt}],max_tokens:16000},ac.signal)}
+  catch(e){if(ac.signal.aborted)throw new Error('逾時：模型超過 2 分鐘沒回完');if(e instanceof TypeError||/Load failed|Failed to fetch|network/i.test(e.message))throw pe('連線中斷（切到別的 App 或網路不穩會這樣，請彙總時留在這個畫面）');throw e}
+  finally{clearTimeout(tm)}
   spend(g,sm,r.cost,false);
   let P;try{P=parseJ(r.text)}catch(e){throw pe(r.finish==='length'?'回覆太長被截斷':'回覆格式錯誤：'+e.message)}
   const j=P.j;
@@ -527,20 +530,30 @@ async function applyMem(g,nm,done,why){
 }
 
 /* 自動彙總：保留最近 keep 則原文，其餘彙總成新章節（一次最多 16 則） */
+let memLive=null;
+/* 彙總結束後，如果人還停在這局的記憶簿、而且沒有改到一半的內容，就把頁面更新成最新的 */
+function refreshMem(g){
+  const m=memLive;
+  if(!m||m.g!==g||lastScr?.t!=='記憶簿'||rebuilding)return;
+  if(JSON.stringify(m.st.w)!==m.base||m.st.notes!==m.notes)return toast('記憶簿已更新；你正在編輯的內容還沒存，先存再重新進來看');
+  memory(g,{w:copy(g.mem),notes:g.notes||'',open:{},tab:m.st.tab,adv:m.st.adv});
+}
 async function summarize(g,force){
-  if(summing||g.pending||rebuilding)return;
+  const say=m=>{if(force)toast(m)};
+  if(summing)return say(rebuilding?'正在重建記憶，等它做完':'上一次彙總還在跑，等它結束（通常 1～2 分鐘）');
+  if(g.pending)return say('先處理記憶簿上面待確認的彙總');
   if(!force&&g.holdTo&&g.msgs.length<g.holdTo)return;
   const end=g.msgs.length-S.cfg.keep;
-  if(end-g.done<(force?1:8))return;
+  if(end-g.done<(force?1:8))return say('舊對話還不夠，不需要彙總');
   summing=true;
   const from=g.done,to=Math.min(end,from+16),part=g.msgs.slice(from,to),before=JSON.stringify(g.mem);
   try{
     const j=await sumStep(g,part);
     if(JSON.stringify(g.mem)!==before||g.done!==from||g.msgs.length<to||g.msgs[from]!==part[0])throw new Error('記憶在彙總途中被改過，下回再彙總');
     if(S.cfg.confirmSum&&!force){g.pending={j,from,to,time:Date.now()};toast('記憶簿有新的彙總，到記憶簿確認')}
-    else await applyMem(g,mergeInto(g.mem,j,from,to),to,force?'手動彙總之前':'自動彙總之前');
+    else{await applyMem(g,mergeInto(g.mem,j,from,to),to,force?'手動彙總之前':'自動彙總之前');if(force)toast(`彙總完成，已記到第 ${g.done} 則`)}
   }catch(e){toast('彙總失敗（原文還在，下回再試）：'+e.message)}
-  summing=false;await save();
+  summing=false;await save();refreshMem(g);
 }
 
 /* 從頭重建：舊的先進版本歷史，再用新方式把舊訊息每 12 則一章重新彙總 */
@@ -581,6 +594,7 @@ function memory(g,st){
   };
   const body=[],tabPlot=[],tabPeople=[],tabNow=[],tabNote=[],adv=[];
   st.tab=st.tab||'plot';
+  memLive={g,st,base:JSON.stringify(g.mem),notes:g.notes||''};
   const pct=capNow()?Math.min(100,Math.round(plotLen(w)/capNow()*100)):0;
   body.push(el('div',{class:'card msum'},
     el('div',{class:'stats'},
@@ -641,7 +655,11 @@ function memory(g,st){
   tabPeople.push(el('div',{class:'row',style:'margin-top:10px'},btn('新增人物',()=>{const id=uid();w.people.push({id,n:'',d:'',pin:false});st.open[id]=true;re()})));
 
   adv.push(el('div',{class:'row'},
-    btn('立刻彙總',async()=>{if(!ready())return;if(g.pending)return toast('先處理上面待確認的彙總');if(g.msgs.length-S.cfg.keep<=g.done)return toast('舊對話還不夠，不需要彙總');commit();toast('彙總中…');await summarize(g,true);memory(g)}),
+    (()=>{const sb=btn(summing&&!rebuilding?'彙總中…':'立刻彙總',async()=>{
+      if(summing)return toast(rebuilding?'正在重建記憶，等它做完':'上一次彙總還在跑，等它結束（通常 1～2 分鐘）');
+      if(!ready())return;if(g.pending)return toast('先處理上面待確認的彙總');if(g.msgs.length-S.cfg.keep<=g.done)return toast('舊對話還不夠，不需要彙總');
+      commit();toast('彙總中…約 1～2 分鐘，完成後這頁會自動更新');sb.disabled=true;sb.textContent='彙總中…';await summarize(g,true);
+    });if(summing&&!rebuilding)sb.disabled=true;return sb})(),
     btn('從頭重建',async()=>{
       if(!ready())return;commit();
       const end=g.msgs.length-S.cfg.keep;if(end<6)return toast('舊對話還太少，不用重建');
