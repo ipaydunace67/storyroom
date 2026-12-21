@@ -241,6 +241,15 @@ function splitPeople(txt){
   return cards;
 }
 function normMem(m){m=m||{};return{plot:str(m.plot),chapters:Array.isArray(m.chapters)?m.chapters:[],people:Array.isArray(m.people)?m.people:splitPeople(str(m.people)),key:Array.isArray(m.key)?m.key:[],state:str(m.state),hooks:str(m.hooks)}}
+/* 人物卡：主要人物有分格欄位；其他人物只有 d（簡介）。fields 只增不改，只有 now 會被新的取代 */
+const PF=[['ident','身分'],['trait','性格'],['rel','與玩家的關係'],['now','目前狀態'],['d','補充']],PCAP=600;
+const pflat=p=>PF.map(([k,l])=>str(p[k]).trim()?`${l}：${str(p[k]).trim()}`:'').filter(Boolean).join('\n');
+function addText(old,t){old=str(old).trim();t=str(t).trim();if(!t)return old;if(!old)return t;if(old.includes(t))return old;if(t.includes(old))return t;return old+'\n'+t}
+function addToCard(p,add){
+  if(!add||typeof add!=='object')return;
+  if(p.main){for(const k of['ident','trait','rel','d'])if(str(add[k]).trim())p[k]=addText(p[k],add[k]);if(str(add.now).trim())p.now=str(add.now).trim()}
+  else{const t=['ident','trait','rel','now','d'].map(k=>str(add[k]).trim()).filter(Boolean).join('；');if(t)p.d=addText(p.d,t)}
+}
 function normGame(g){
   g.mem=normMem(g.mem);g.hist=Array.isArray(g.hist)?g.hist:[];
   if(g.prev)g.hist.push({time:Date.now(),why:'舊版的上一版',done:g.prev.done,mem:normMem(g.prev.mem)});
@@ -323,7 +332,9 @@ function memText(m){m=normMem(m);const t=[];
   if(m.plot.trim())t.push(`【前情提要】\n${m.plot.trim()}`);
   if(m.chapters.length)t.push(`【後續劇情（依時間）】\n${m.chapters.map((c,i)=>`${i+1}. ${c.t.trim()}`).join('\n')}`);
   if(m.key.length)t.push(`【關鍵事件（不可逆）】\n${m.key.map(k=>'・'+k.t).join('\n')}`);
-  if(m.people.length)t.push(`【人物與關係】\n${m.people.map(p=>`${p.n}：${p.d}`).join('\n')}`);
+  const mains=m.people.filter(p=>p.main),others=m.people.filter(p=>!p.main);
+  if(mains.length)t.push(`【主要人物】\n${mains.map(p=>`■ ${p.n}\n${pflat(p)}`).join('\n\n')}`);
+  if(others.length)t.push(`【其他人物與關係】\n${others.map(p=>`${p.n}：${pflat(p).replace(/\n/g,'；')}`).join('\n')}`);
   if(m.state.trim())t.push(`【目前狀態】\n${m.state.trim()}`);
   if(m.hooks.trim())t.push(`【未解伏筆】\n${m.hooks.trim()}`);
   return t.join('\n\n')}
@@ -447,11 +458,13 @@ async function sumStep1(g,part,lite){
   const m=g.mem,last=m.chapters[m.chapters.length-1];
   const turns=Math.max(1,part.filter(x=>x.role==='user').length);
   const prompt=`你負責維護一個文字冒險遊戲的記憶簿。下面是「新劇情」，請只輸出 JSON：
-{"chapter":"","key":[],"people":[{"n":"","d":""}],"state":"","hooks":""}
+{"chapter":"","key":[],"people":[{"n":"","d":""},{"n":"","add":{"ident":"","trait":"","rel":"","d":"","now":""}}],"state":"","hooks":""}
 
 chapter：只替「新劇情」寫一段摘要，約 ${Math.max(120,turns*50)}～${Math.max(200,turns*85)} 字。依時間順序，保留人名、地點、數字、物品、承諾、決定與結果；不抒情，不重複前面章節已有的內容，不要重述舊劇情。
 key：新劇情中發生的「不可逆大事」（死亡、結盟或決裂、契約、重大秘密被揭穿、能力或身分改變、重要物品得失），每條一句；沒有就給空陣列。
-${lite?'people：只列「新出現」或「資訊有變動」的人物（沒變的不用列，請盡量精簡），每人一張卡：n 是名字（沿用現有卡片的名字，不要換稱呼），d 是身分、稱謂、性格、與玩家的關係、知道哪些事。':'people：完整的人物名單（現有的加新出現的），每人一張卡：n 是名字（沿用現有卡片的名字，不要換稱呼），d 是身分、稱謂、性格、與玩家的關係、知道哪些事。現有人物若沒有新資訊，d 照抄。'}
+people：只列「新出現」或「資訊有變動」的人物，沒變的不用列${lite?'，請盡量精簡':''}。n 沿用現有名字，不要換稱呼。分兩種：
+・名單中標示「主要人物」的：用 add 只寫「這段新劇情中新發現」的資訊，分到 ident（身分、稱謂、外貌）、trait（性格、說話方式）、rel（與玩家及其他人的關係變化）、d（做過的事、知道的秘密、能力、物品等其他補充）；now 寫目前狀態（會取代舊的）。卡片上已有的不要重寫、不要重複；沒有新資訊的欄位留空。
+・其他人物（含新出現的人）：{"n","d"}，d 是完整簡介，要包含舊簡介的內容再加上新資訊，不可比舊的更簡短。
 state：最新的時間、地點、在場人物、傷勢、物品、正在做的事。
 hooks：尚未解決的伏筆、約定、威脅（延續現有的並更新）。
 不要編造。
@@ -459,8 +472,11 @@ hooks：尚未解決的伏筆、約定、威脅（延續現有的並更新）。
 最近一段章節（供銜接，不要重複）：
 ${last?last.t:(m.plot?m.plot.slice(-300):'（無）')}
 
-現有人物卡：
-${JSON.stringify(m.people.map(p=>({n:p.n,d:p.d})))}
+主要人物現有卡片：
+${JSON.stringify(m.people.filter(p=>p.main).map(p=>({n:p.n,ident:p.ident||'',trait:p.trait||'',rel:p.rel||'',now:p.now||'',d:p.d||''})))}
+
+其他人物現有簡介：
+${JSON.stringify(m.people.filter(p=>!p.main).map(p=>({n:p.n,d:pflat(p).replace(/\n/g,'；')})))}
 
 現有狀態：${m.state||'（無）'}
 現有伏筆：${m.hooks||'（無）'}
@@ -491,12 +507,17 @@ function mergeInto(mem,j,from,to){
   n.chapters.push({id:uid(),t:str(j.chapter).trim(),from,to,pin:false});
   for(const k of Array.isArray(j.key)?j.key:[]){const t=str(k).trim();if(t&&!n.key.some(x=>x.t===t))n.key.push({id:uid(),t})}
   if(Array.isArray(j.people)){
-    const old=new Map(n.people.map(p=>[p.n,p])),seen=new Set(),out=[];
-    for(const p of j.people){const nm=str(p?.n).trim();if(!nm||seen.has(nm))continue;seen.add(nm);const o=old.get(nm);
-      out.push(o?.pin?o:{id:o?.id||uid(),n:nm,d:str(p.d).trim()||o?.d||'',pin:!!o?.pin})}
-    const got=out.length>0;
-    for(const o of n.people)if(!seen.has(o.n)&&!(o.legacy&&got&&!o.pin&&!j._partial))out.push(o);
-    n.people=out;
+    const byN=new Map(n.people.map(p=>[p.n,p])),obj=x=>x&&typeof x==='object'?x:null;
+    for(const q of j.people){
+      const nm=str(q?.n).trim();if(!nm)continue;const o=byN.get(nm),add=obj(q.add);
+      if(!o){const c={id:uid(),n:nm,d:str(q.d).trim(),pin:false,main:false};addToCard(c,add);n.people.push(c);byN.set(nm,c);continue}
+      if(o.pin)continue;
+      if(o.main){addToCard(o,add||(str(q.d).trim()?{d:q.d}:null));continue}
+      if(add){addToCard(o,add);continue}
+      const nd=str(q.d).trim();
+      if(!nd||(str(o.d).length>80&&nd.length<str(o.d).length*0.6))continue; /* 變很短就不信，留舊的 */
+      o.d=nd;
+    }
   }
   const st=str(j.state).trim(),hk=str(j.hooks).trim();
   if(st)n.state=st;if(hk)n.hooks=hk;
@@ -556,6 +577,56 @@ async function summarize(g,force){
   summing=false;await save();refreshMem(g);
 }
 
+/* 呼叫模型並解析 JSON（有逾時、有計費） */
+async function sumCall(g,prompt){
+  const sm=S.cfg.sumModel||S.cfg.model,ac=new AbortController(),tm=setTimeout(()=>ac.abort(),120000);let r;
+  try{r=await call({model:sm,messages:[{role:'user',content:prompt}],max_tokens:8000},ac.signal)}
+  catch(e){if(ac.signal.aborted)throw new Error('逾時：模型超過 2 分鐘沒回完');if(e instanceof TypeError||/Load failed|Failed to fetch|network/i.test(e.message))throw new Error('連線中斷（請留在這個畫面等它跑完）');throw e}
+  finally{clearTimeout(tm)}
+  spend(g,sm,r.cost,false);
+  try{return parseJ(r.text).j}catch(e){throw pe('回覆格式錯誤：'+e.message)}
+}
+/* 掃過所有提到這個人的訊息，重新寫她的卡片（先存版本歷史，不滿意可以還原） */
+async function refreshPerson(g,pid,prog){
+  if(summing)return toast(rebuilding?'正在重建記憶，等它做完':'彙總還在跑，等它結束再整理');
+  if(g.pending)return toast('先處理記憶簿上面待確認的彙總');
+  const p0=g.mem.people.find(x=>x.id===pid);if(!p0||!p0.n.trim())return toast('先幫這位取個名字並按儲存');
+  const al=[...new Set([p0.n.trim(),...p0.n.split(/[·・（）()\s、/，,]+/).map(x=>x.trim())].filter(x=>x.length>=2))];
+  const hit=g.msgs.filter(m=>!m.open&&al.some(a=>m.content.includes(a)));
+  if(!hit.length)return toast(`對話裡找不到提到「${p0.n}」的訊息`);
+  const chunks=[];let cur=[],len=0;
+  for(const m of hit){cur.push((m.role==='user'?'玩家：':'主持人：')+m.content);len+=m.content.length;if(len>=9000){chunks.push(cur);cur=[];len=0}}
+  if(cur.length)chunks.push(cur);
+  if(!confirm(`掃過 ${hit.length} 則提到「${p0.n}」的訊息，分 ${chunks.length} 次呼叫，粗估 NT$${Math.max(1,Math.round(chunks.length*0.008*S.cfg.rate))}，約 ${chunks.length} 分鐘。\n\n結果會補充到她的卡片（舊內容不會被刪），做之前先存進版本歷史，可以還原。\n\n請留在這個畫面等它跑完。開始？`))return;
+  summing=true;const c=copy(p0);let added=0;
+  try{
+    for(let i=0;i<chunks.length;i++){
+      prog&&prog(`整理中 ${i+1} / ${chunks.length}`);
+      const prompt=`你在為文字冒險遊戲整理一位人物的資料卡。下面是遊戲中提到「${p0.n}」的劇情片段（依時間順序）。請只輸出 JSON：
+{"ident":"","trait":"","rel":"","d":"","now":""}
+只寫這些片段裡「新發現」、而且現有卡片上還沒有的資訊，不要重複、不要編造：
+ident：身分、職務、稱謂、外貌
+trait：性格、說話方式、習慣
+rel：與玩家（及其他人物）的關係與變化
+d：做過的重要事情、知道的秘密、能力、物品等其他補充，依時間順序，保留具體的名字、地點、數字
+now：到這些片段結束時的狀態（地點、傷勢、心境、正在做的事）
+
+現有卡片：
+${JSON.stringify({ident:c.ident||'',trait:c.trait||'',rel:c.rel||'',now:c.now||'',d:c.d||''})}
+
+片段：
+${chunks[i].join('\n\n')}`;
+      let j;try{j=await sumCall(g,prompt)}catch(e){if(!e.parse)throw e;j=await sumCall(g,prompt)}
+      const b=JSON.stringify(c);addToCard(c,j);added+=Math.max(0,JSON.stringify(c).length-b.length);
+    }
+    const cur=g.mem.people.find(x=>x.id===pid);if(!cur)throw new Error('這位人物已經被刪除');
+    snapshot(g,'重新整理人物之前');
+    for(const k of['ident','trait','rel','now','d'])if(k in c)cur[k]=c[k];
+    toast(`已整理「${cur.n}」，卡片補充了約 ${added} 字；不滿意可到進階的版本歷史還原`);
+  }catch(e){toast('整理失敗，卡片沒有變動：'+e.message)}
+  summing=false;await save();refreshMem(g);
+}
+
 /* 從頭重建：舊的先進版本歷史，再用新方式把舊訊息每 12 則一章重新彙總 */
 async function rebuild(g,ui){
   summing=true;rebuilding={stop:false,msg:'準備中…'};
@@ -588,9 +659,10 @@ function memory(g,st){
   const re=()=>{memory(g,st);app.querySelector('main').scrollTop=top};
   const tx=(v,rows,on,ph)=>{const a=area(v,rows,ph);a.oninput=()=>on(a.value);return a};
   const commit=()=>{
-    w.chapters=w.chapters.filter(c=>c.t.trim());w.key=w.key.filter(k=>k.t.trim());w.people=w.people.filter(p=>p.n.trim()||p.d.trim());
+    w.chapters=w.chapters.filter(c=>c.t.trim());w.key=w.key.filter(k=>k.t.trim());w.people=w.people.filter(p=>p.n.trim()||PF.some(([k])=>str(p[k]).trim()));
     if(JSON.stringify(w)!==JSON.stringify(g.mem)){snapshot(g,'手動編輯之前');g.mem=copy(w)}
     g.notes=st.notes;
+    if(memLive&&memLive.st===st){memLive.base=JSON.stringify(w);memLive.notes=st.notes}
   };
   const body=[],tabPlot=[],tabPeople=[],tabNow=[],tabNote=[],adv=[];
   st.tab=st.tab||'plot';
@@ -638,21 +710,37 @@ function memory(g,st){
   tabNow.push(el('div',{class:'card'},...keyEls,el('div',{class:'row',style:keyEls.length?'':'margin-top:0'},btn('新增關鍵事件',()=>{w.key.push({id:uid(),t:''});re()}))));
   tabNow.push(...field('目前狀態',tx(w.state,4,v=>{w.state=v})),...field('未解伏筆',tx(w.hooks,4,v=>{w.hooks=v})));
 
-  tabPeople.push(el('div',{class:'hint'},'點一位展開編輯。圖釘＝彙總時原封不動。'));
-  const prow=w.people.map(p=>{
-    const n=el('input',{type:'text',value:p.n,placeholder:'名字'}),d=tx(p.d,4,v=>{p.d=v;sub.textContent=v.replace(/\s+/g,' ')||'（沒有描述）'},'人物描述');
-    const chev=el('span',{class:'chev'});chev.innerHTML=svg('chev');
-    const nm=el('b',{},p.n||'（未命名）'),sub=el('div',{class:'hint clip'},p.d.replace(/\s+/g,' ')||'（沒有描述）');
+  const toggleMain=p=>{
+    if(p.main){const lines=PF.slice(0,4).map(([k,l])=>str(p[k]).trim()?`${l}：${str(p[k]).trim()}`:'').filter(Boolean);
+      p.d=[...lines,str(p.d).trim()].filter(Boolean).join('\n');for(const k of['ident','trait','rel','now'])delete p[k];p.main=false}
+    else{p.main=true;for(const k of['ident','trait','rel','now'])p[k]=p[k]||''}
+    re();
+  };
+  const prow=p=>{
+    const first=()=>(p.main?[p.ident,p.trait,p.rel,p.now,p.d]:[p.d]).map(str).find(x=>x.trim())||'（沒有描述）';
+    const n=el('input',{type:'text',value:p.n,placeholder:'名字'});
+    const nm=el('b',{},p.n||'（未命名）'),sub=el('div',{class:'hint clip'},first().replace(/\s+/g,' '));
     n.oninput=()=>{p.n=n.value;nm.textContent=n.value||'（未命名）'};
+    const star=ic('star',e=>{e.stopPropagation();toggleMain(p)},p.main?'降為其他人物':'升為主要人物','sm'+(p.main?' on':''));
     const pin=ic('pin',e=>{e.stopPropagation();p.pin=!p.pin;pin.classList.toggle('on',p.pin)},'釘選','sm'+(p.pin?' on':''));
-    const det=el('div',{class:'detail'},n,d,el('div',{class:'row'},btn('刪除這位',()=>{if(!confirm(`刪除「${p.n}」？`))return;w.people=w.people.filter(x=>x!==p);re()},'danger')));
+    const fields=p.main?PF.flatMap(([k,l])=>{
+      const warn=el('div',{class:'hint'},`這格已超過 ${PCAP} 字，彙總還會繼續往後加，建議整理一下`);warn.hidden=str(p[k]).length<=PCAP;
+      const a=tx(p[k]||'',k==='d'?5:3,v=>{p[k]=v;warn.hidden=v.length<=PCAP;sub.textContent=first().replace(/\s+/g,' ')},l==='補充'?'其他補充（做過的事、秘密、能力…）':l);
+      return[...field(l,a),warn]}):[tx(p.d,4,v=>{p.d=v;sub.textContent=first().replace(/\s+/g,' ')},'人物描述')];
+    const rf=btn('重新整理這位',async()=>{if(!ready())return;commit();rf.disabled=true;rf.textContent='整理中…';await refreshPerson(g,p.id,t=>{rf.textContent=t});if(rf.isConnected){rf.disabled=false;rf.textContent='重新整理這位'}});
+    const det=el('div',{class:'detail'},n,...fields,el('div',{class:'row'},rf,btn('刪除這位',()=>{if(!confirm(`刪除「${p.n}」？`))return;w.people=w.people.filter(x=>x!==p);re()},'danger')));
     det.hidden=!st.open[p.id];
     const row=el('div',{class:'lrow'+(st.open[p.id]?' open':''),onclick:e=>{if(e.target.closest('.detail'))return;det.hidden=!det.hidden;st.open[p.id]=!det.hidden;row.classList.toggle('open',!det.hidden)}},
-      el('div',{class:'top'},el('div',{class:'grow',style:'min-width:0'},nm,sub),pin,chev),det);
+      el('div',{class:'top'},el('div',{class:'grow',style:'min-width:0'},nm,sub),star,pin,(()=>{const c=el('span',{class:'chev'});c.innerHTML=svg('chev');return c})()),det);
     return row;
-  });
-  tabPeople.push(prow.length?el('div',{class:'card'},...prow):el('div',{class:'hint'},'還沒有人物。彙總時會自動新增，也可以自己加。'));
-  tabPeople.push(el('div',{class:'row',style:'margin-top:10px'},btn('新增人物',()=>{const id=uid();w.people.push({id,n:'',d:'',pin:false});st.open[id]=true;re()})));
+  };
+  const mainP=w.people.filter(p=>p.main),otherP=w.people.filter(p=>!p.main);
+  tabPeople.push(el('div',{class:'hint'},'★＝主要人物（有分格欄位，彙總時只會補充、不會改寫你原有的內容）。點星星可以互換。圖釘＝彙總時完全不動。'));
+  tabPeople.push(el('div',{class:'grp-title'},`主要人物（${mainP.length}）`));
+  tabPeople.push(mainP.length?el('div',{class:'card'},...mainP.map(prow)):el('div',{class:'hint'},'還沒有。在下面的人物點星星，就會升到這裡。'));
+  tabPeople.push(el('div',{class:'grp-title'},`其他人物（${otherP.length}）`));
+  tabPeople.push(otherP.length?el('div',{class:'card'},...otherP.map(prow)):el('div',{class:'hint'},'還沒有人物。彙總時會自動新增，也可以自己加。'));
+  tabPeople.push(el('div',{class:'row',style:'margin-top:10px'},btn('新增人物',()=>{const id=uid();w.people.push({id,n:'',d:'',pin:false,main:false});st.open[id]=true;re()})));
 
   adv.push(el('div',{class:'row'},
     (()=>{const sb=btn(summing&&!rebuilding?'彙總中…':'立刻彙總',async()=>{
@@ -743,7 +831,7 @@ function cleanMem(m){
   m=normMem(m);
   return{plot:m.plot,
     chapters:m.chapters.filter(c=>c&&typeof c.t==='string').map(c=>({id:S_(c.id)||uid(),t:c.t,from:N_(c.from),to:N_(c.to),pin:!!c.pin})),
-    people:m.people.filter(p=>p&&typeof p.n==='string').map(p=>({id:S_(p.id)||uid(),n:p.n,d:S_(p.d),pin:!!p.pin,...(p.legacy?{legacy:true}:{})})),
+    people:m.people.filter(p=>p&&typeof p.n==='string').map(p=>({id:S_(p.id)||uid(),n:p.n,d:S_(p.d),pin:!!p.pin,main:!!p.main,ident:S_(p.ident),trait:S_(p.trait),rel:S_(p.rel),now:S_(p.now),...(p.legacy?{legacy:true}:{})})),
     key:m.key.filter(k=>k&&typeof k.t==='string').map(k=>({id:S_(k.id)||uid(),t:k.t})),state:m.state,hooks:m.hooks};
 }
 async function importSave(text){
