@@ -171,6 +171,8 @@ header button.dot::after{content:'';position:absolute;top:1px;right:1px;width:9p
 .pet-log div.u{background:#8d5a68;margin-left:36px}
 .pet-log div.hint{background:none;padding:0}
 .pet-in{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}
+.pet-in .chip{flex:none}
+.pet-log .row{margin-top:8px}
 .pet-in input{flex:1;min-width:0;padding:7px 12px}
 @keyframes float{50%{transform:translateY(-6px)}}
 @keyframes hop{30%{transform:translateY(-9px) scale(1.12)}60%{transform:scale(.92)}}
@@ -397,6 +399,10 @@ const pet={key:'',log:[],open:false,busy:false,say:null,box:null,btn:null,timer:
 const petId=g=>g.id+'|'+(g.cur||'');
 const petModel=()=>S.cfg.petModel||S.cfg.sumModel||S.cfg.model;
 function petReset(){clearTimeout(pet.timer);pet.say?.remove();pet.box?.remove();Object.assign(pet,{key:'',log:[],open:false,say:null,box:null})}
+/* 加設定模式：整理成筆記，玩家按了按鈕才寫進這一局的重要筆記 */
+const NOTE=/【筆記】([\s\S]*?)【\/筆記】/;
+const petSetting=g=>'你是「小光球」，幫玩家替這一局文字冒險補充世界觀設定。用繁體中文。把玩家想加的設定整理成精簡的條列，每條一行，只整理玩家講的，不要自己加新內容（玩家明講要你幫忙想才可以）。要寫進筆記的內容放在【筆記】和【/筆記】之間，只放這次新增的部分。標記外面用一兩句話說明：有沒有跟下面的遊戲設定或現有筆記矛盾，有的話指出是哪裡。玩家還沒講清楚要加什麼就先問，不要輸出標記。'
+  +`\n\n【遊戲設定】\n${g.prompt}\n\n【現有筆記】\n${g.notes?.trim()||'（無）'}`;
 /* 最近 3 輪劇情；助手另外帶人物卡，才答得出「這是誰」 */
 function petContext(g,withPeople){
   const recent=g.msgs.slice(-6).map(m=>(m.role==='user'?'【玩家】':'【劇情】')+m.content.slice(-1500)).join('\n\n');
@@ -426,20 +432,32 @@ async function petRoast(g){
   clearTimeout(pet.timer);pet.timer=setTimeout(()=>{b.remove();if(pet.say===b)pet.say=null},12000);
 }
 function petBox(g){
-  const log=el('div',{class:'pet-log'});
-  const draw=()=>{log.replaceChildren(...(pet.log.length?pet.log.map(m=>el('div',{class:m.role==='user'?'u':''},m.content)):[el('div',{class:'hint'},'問劇情、問人物、要建議都行。這裡的話不會寫進故事。')]),...(pet.busy?[el('div',{class:'hint'},'想一下…')]:[]));log.scrollTop=log.scrollHeight};
+  const log=el('div',{class:'pet-log'});let adding=false;
+  const row=m=>{
+    if(m.role==='user')return el('div',{class:'u'},m.content);
+    const note=m.setting&&m.content.match(NOTE),text=note?note[1].trim():'';
+    const d=el('div',{},m.setting?m.content.replace(/【\/?筆記】/g,'').trim():m.content);
+    if(text){
+      const add=btn(m.added?'已加入筆記':'加入筆記',async()=>{if(m.added)return;m.added=true;g.notes=addText(g.notes,text);await save();toast('已寫進這一局的重要筆記');if(!busy)chat(g);else draw()},'chip');
+      add.disabled=!!m.added;d.append(el('div',{class:'row'},add));
+    }
+    return d;
+  };
+  const draw=()=>{log.replaceChildren(...(pet.log.length?pet.log.map(row):[el('div',{class:'hint'},'問劇情、問人物、要建議都行。要補世界觀就先按左下的「加設定」。')]),...(pet.busy?[el('div',{class:'hint'},'想一下…')]:[]));log.scrollTop=log.scrollHeight};
   const q=el('input',{type:'text',placeholder:'問小光球',enterkeyhint:'send'});
+  const mode=btn('加設定',()=>{adding=!adding;mode.classList.toggle('primary',adding);q.placeholder=adding?'想補什麼設定？':'問小光球'},'chip');
   const go=async()=>{
     const v=q.value.trim();if(!v||pet.busy)return;
-    const mine={role:'user',content:v};pet.log.push(mine);q.value='';
-    const p=petAsk(g,[{role:'system',content:PET+'玩家在問你問題或要建議，回答要有用、簡短。資料裡沒有的就說不知道，不要編。\n\n'+petContext(g,true)},...pet.log.slice(-8)],4000);draw();
+    const setting=adding,mine={role:'user',content:v};pet.log.push(mine);q.value='';
+    const sys=setting?petSetting(g):PET+'玩家在問你問題或要建議，回答要有用、簡短。資料裡沒有的就說不知道，不要編。\n\n'+petContext(g,true);
+    const p=petAsk(g,[{role:'system',content:sys},...pet.log.slice(-8).map(m=>({role:m.role,content:m.content}))],4000);draw();
     const t=await p;
-    if(t)pet.log.push({role:'assistant',content:t});else{const i=pet.log.indexOf(mine);if(i>=0){pet.log.splice(i,1);q.value=q.value||v}}
+    if(t)pet.log.push({role:'assistant',content:t,setting});else{const i=pet.log.indexOf(mine);if(i>=0){pet.log.splice(i,1);q.value=q.value||v}}
     draw();
   };
   q.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)go()};
   const model=btn(shortName(petModel())||'選模型',()=>picker('petModel',()=>chat(g)),'tx');
-  const box=el('div',{class:'pet-box'},el('div',{class:'h'},el('b',{},'小光球'),model,ic('x',()=>{pet.open=false;box.remove()},'關閉','sm')),log,el('div',{class:'pet-in'},q,ic('send',go,'送出','send')));
+  const box=el('div',{class:'pet-box'},el('div',{class:'h'},el('b',{},'小光球'),model,ic('x',()=>{pet.open=false;box.remove()},'關閉','sm')),log,el('div',{class:'pet-in'},mode,q,ic('send',go,'送出','send')));
   box.draw=()=>{model.textContent=shortName(petModel())||'選模型';draw()};
   return box;
 }
@@ -486,7 +504,7 @@ function build(g,msgs,director){
 ${g.prompt}`;
   const sys=[{type:'text',text:fixed}];
   if(S.cfg.model.startsWith('anthropic/'))sys[0].cache_control={type:'ephemeral'};
-  if(g.notes?.trim())sys.push({type:'text',text:'玩家指定的重要設定（永遠有效，與記憶衝突時以此為準）：\n'+g.notes.trim()});
+  if(g.notes?.trim())sys.push({type:'text',text:'玩家指定的重要設定（永遠有效，與上面的遊戲設定或記憶衝突時，以此為準）：\n'+g.notes.trim()});
   const mt=memText(g.mem);if(mt)sys.push({type:'text',text:'先前劇情的記憶：\n\n'+mt});
   const out=[];
   for(const m of msgs.slice(g.done)){const l=out[out.length-1];if(l&&l.role===m.role)l.content+='\n\n'+m.content;else out.push({role:m.role,content:m.content})}
