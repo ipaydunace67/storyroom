@@ -70,7 +70,7 @@ label{display:block;margin:20px 2px 6px;font-size:13px;font-weight:600;color:var
 #composer .row{margin-top:6px;gap:6px;flex-wrap:nowrap}
 #composer #model{flex:1;min-width:0;justify-content:flex-start;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left}
 #composer input.director{margin-bottom:6px;border-color:rgba(217,145,58,.6);padding:7px 12px;font-size:15px}
-.tools{display:flex;justify-content:flex-end;align-items:center;gap:2px;margin:-10px 2px 10px;color:#777;font-size:13px}
+.tools{flex-wrap:wrap;display:flex;justify-content:flex-end;align-items:center;gap:2px;margin:-10px 2px 10px;color:#777;font-size:13px}
 .game{padding:14px 10px 14px 16px;cursor:pointer;transition:background .15s}
 .game:active{background:#232327}
 .game .top{display:flex;align-items:center;gap:8px}
@@ -305,9 +305,15 @@ function editMsg(g,i){
     m.content=t.value;if(m.vers)m.vers[m.vi].content=t.value;
     await save();if(i<g.done)toast('這則已經彙總過了，記憶簿要自己改');done()},'primary')],[t]);
 }
+/* 這一回合的花費（舊回合沒記到就沒有） */
+const fee=x=>typeof x?.usd==='number'?{usd:x.usd,tin:x.tin,tout:x.tout}:{};
+function feeBtn(m){
+  const show=()=>`NT$${(m.usd*S.cfg.rate).toFixed(2)} · 送 ${(+m.tin||0).toLocaleString()}／回 ${(+m.tout||0).toLocaleString()} token`;
+  const b=btn('＄',()=>{b.textContent=b.textContent==='＄'?show():'＄'},'tx');b.setAttribute('aria-label','這回合花費');return b;
+}
 function flip(g,m,step){
   const i=m.vi+step;if(busy||i<0||i>=m.vers.length)return;
-  m.vi=i;m.content=m.vers[i].content;m.model=m.vers[i].model;save();chat(g);
+  m.vi=i;m.content=m.vers[i].content;m.model=m.vers[i].model;delete m.usd;delete m.tin;delete m.tout;Object.assign(m,fee(m.vers[i]));save();chat(g);
 }
 /* 收回最後一次發言：連同後面的回覆刪掉，字放回輸入框 */
 async function unsend(g,i){
@@ -331,6 +337,7 @@ function chat(g){
     const tools=el('div',{class:'tools '+m.role});
     if(!busy&&i===g.msgs.length-1&&m.vers?.length>1){tools.append(ic('back',()=>flip(g,m,-1),'上一版','sm'),el('span',{},`${m.vi+1}/${m.vers.length}`),ic('chev',()=>flip(g,m,1),'下一版','sm'))}
     if(i===mineAt)tools.append(ibtn('undo','收回',()=>unsend(g,i),'tx'));
+    if(m.role==='assistant'&&typeof m.usd==='number')tools.append(feeBtn(m));
     if(m.role==='assistant')tools.append(ic('copy',()=>copyText(m.content.replace(/\*\*([^\n]+?)\*\*/g,'$1')),'複製','sm'));
     tools.append(ic('edit',()=>editMsg(g,i),'編輯','sm'));
     if(busy)tools.style.visibility='hidden'; /* 生成中只是藏起來，版面高度不能變 */
@@ -474,7 +481,7 @@ async function generate(g){
   const last=g.msgs[g.msgs.length-1];const old=last?.role==='assistant'&&!last.open?last:null;
   const history=old?g.msgs.slice(0,-1):g.msgs;
   const director=(g.director||'').trim()||old?.dir||'';
-  const add=m=>{if(director)m.dir=director;if(old){const v=old.vers||[{content:old.content,model:old.model}];m.vers=[...v,{content:m.content,model:m.model}].slice(-5);m.vi=m.vers.length-1;g.msgs.pop()}g.msgs.push(m)};
+  const add=m=>{if(director)m.dir=director;if(old){const v=old.vers||[{content:old.content,model:old.model,...fee(old)}];m.vers=[...v,{content:m.content,model:m.model,...fee(m)}].slice(-5);m.vi=m.vers.length-1;g.msgs.pop()}g.msgs.push(m)};
   const ac=busy=new AbortController();chat(g);save();
   const main=app.querySelector('main'),was=main.scrollTop;
   if(old){const a=main.querySelectorAll('.msg.ai');a[a.length-1].parentElement.remove()}
@@ -487,7 +494,7 @@ async function generate(g){
     const r=await call({model,messages:build(g,history,director),max_tokens:Math.max(4000,g.maxLen*3)},ac.signal,t=>{partial=t;live.replaceChildren();rich(live,t,false);main.onscroll()});
     if(!r.text.trim())throw new Error('模型沒有回任何內容，換個模型試試');
     if(r.use)S.use=r.use;
-    add({role:'assistant',content:r.text,model:shortName(model)});g.director='';spend(g,model,r.cost,true);
+    add({role:'assistant',content:r.text,model:shortName(model),...(r.use?{usd:r.cost,tin:r.use.p,tout:r.use.c}:{})});g.director='';spend(g,model,r.cost,true);
     if(r.finish==='length')toast('回覆被長度上限截斷了');
   }catch(e){
     if(e.name==='AbortError'){if(partial)add({role:'assistant',content:partial,model:shortName(model)})}
@@ -926,8 +933,8 @@ const S_=v=>typeof v==='string'?v:'',N_=v=>Number.isFinite(+v)?+v:0;
 function cleanMsg(m){
   if(!m||(m.role!=='user'&&m.role!=='assistant')||typeof m.content!=='string')return null;
   const o={role:m.role,content:m.content};
-  if(m.open)o.open=true;if(typeof m.model==='string')o.model=m.model;if(typeof m.dir==='string')o.dir=m.dir;
-  if(Array.isArray(m.vers)){const v=m.vers.filter(x=>x&&typeof x.content==='string').map(x=>({content:x.content,model:S_(x.model)}));if(v.length){o.vers=v;o.vi=Math.min(Math.max(0,Math.round(N_(m.vi))),v.length-1)}}
+  if(m.open)o.open=true;if(typeof m.model==='string')o.model=m.model;if(typeof m.dir==='string')o.dir=m.dir;Object.assign(o,fee(m));
+  if(Array.isArray(m.vers)){const v=m.vers.filter(x=>x&&typeof x.content==='string').map(x=>({content:x.content,model:S_(x.model),...fee(x)}));if(v.length){o.vers=v;o.vi=Math.min(Math.max(0,Math.round(N_(m.vi))),v.length-1)}}
   return o;
 }
 function cleanMem(m){
