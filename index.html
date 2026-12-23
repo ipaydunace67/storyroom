@@ -176,6 +176,11 @@ header button.dot::after{content:'';position:absolute;top:1px;right:1px;width:9p
 @keyframes hop{30%{transform:translateY(-9px) scale(1.12)}60%{transform:scale(.92)}}
 @keyframes think{50%{opacity:.45}}
 @media (prefers-reduced-motion:reduce){.pet,.pet i{animation:none!important}}
+.veil{position:fixed;inset:0;z-index:8;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px}
+.fee-box{width:100%;max-width:420px;max-height:80dvh;overflow-y:auto;background:var(--card);border:1px solid var(--line2);border-radius:18px;padding:16px;animation:pop .16s ease-out}
+.fee-box .sec{margin:14px 0 6px}
+.fee-box .line>b.grow{text-align:left}
+.fee-row{font-size:14px;margin-bottom:8px}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 </style>
 </head>
@@ -306,10 +311,34 @@ function editMsg(g,i){
     await save();if(i<g.done)toast('這則已經彙總過了，記憶簿要自己改');done()},'primary')],[t]);
 }
 /* 這一回合的花費（舊回合沒記到就沒有） */
-const fee=x=>typeof x?.usd==='number'?{usd:x.usd,tin:x.tin,tout:x.tout}:{};
-function feeBtn(m){
-  const show=()=>`NT$${(m.usd*S.cfg.rate).toFixed(2)} · 送 ${(+m.tin||0).toLocaleString()}／回 ${(+m.tout||0).toLocaleString()} token`;
-  const b=btn('＄',()=>{b.textContent=b.textContent==='＄'?show():'＄'},'tx');b.setAttribute('aria-label','這回合花費');return b;
+const fee=x=>typeof x?.usd==='number'?{usd:x.usd,tin:x.tin,tout:x.tout,...(x.parts?{parts:x.parts}:{})}:{};
+/* 送出去的內容各佔多少字（跟 build、memText 用同一套組法） */
+function sizes(g,msgs){
+  const m=normMem(g.mem),n=o=>memText(o).length;
+  return{
+    '遊戲設定':str(g.prompt).length,
+    '重要筆記':str(g.notes).trim().length,
+    '劇情摘要':n({plot:m.plot,chapters:m.chapters}),
+    '關鍵事件':n({key:m.key}),
+    '主要人物卡':n({people:m.people.filter(p=>p.main)}),
+    '其他人物卡':n({people:m.people.filter(p=>!p.main)}),
+    '目前狀態和伏筆':n({state:m.state,hooks:m.hooks}),
+    '還沒彙總的原文':msgs.slice(g.done).reduce((t,x)=>t+x.content.length,0)
+  };
+}
+function feeBox(g,m){
+  const close=()=>veil.remove();
+  const parts=m.parts||sizes(g,g.msgs.slice(0,g.msgs.indexOf(m)));
+  const rows=Object.entries(parts).map(([k,v])=>[k,+v||0]).sort((a,b)=>b[1]-a[1]),total=rows.reduce((t,r)=>t+r[1],0)||1;
+  const box=el('div',{class:'fee-box',role:'dialog'},
+    el('div',{class:'line'},el('b',{class:'grow'},'這回合花費'),ic('x',close,'關閉','sm')),
+    el('div',{class:'hero-n'},`NT$${(m.usd*S.cfg.rate).toFixed(2)}`),
+    el('div',{class:'hint'},`送出 ${(+m.tin||0).toLocaleString()} token · 回覆 ${(+m.tout||0).toLocaleString()} token`),
+    el('div',{class:'hint sec'},m.parts?'送出的內容（字數）':'這回合沒記到明細，下面是用現在的記憶簿估的'),
+    ...rows.map(([k,v])=>el('div',{class:'fee-row'},el('div',{class:'line'},el('span',{class:'grow'},k),el('b',{},`${v.toLocaleString()} 字 · ${Math.round(v/total*100)}%`)),el('div',{class:'bar'},el('i',{style:`width:${v/total*100}%`})))),
+    el('div',{class:'hint sec'},`合計約 ${total.toLocaleString()} 字（不含固定的主持規則）。字數和 token 不是一比一，看比例就好。`));
+  const veil=el('div',{class:'veil',onclick:e=>{if(e.target===veil)close()}},box);
+  document.body.append(veil);
 }
 function flip(g,m,step){
   const i=m.vi+step;if(busy||i<0||i>=m.vers.length)return;
@@ -337,7 +366,7 @@ function chat(g){
     const tools=el('div',{class:'tools '+m.role});
     if(!busy&&i===g.msgs.length-1&&m.vers?.length>1){tools.append(ic('back',()=>flip(g,m,-1),'上一版','sm'),el('span',{},`${m.vi+1}/${m.vers.length}`),ic('chev',()=>flip(g,m,1),'下一版','sm'))}
     if(i===mineAt)tools.append(ibtn('undo','收回',()=>unsend(g,i),'tx'));
-    if(m.role==='assistant'&&typeof m.usd==='number')tools.append(feeBtn(m));
+    if(m.role==='assistant'&&typeof m.usd==='number')tools.append(el('button',{class:'tx','aria-label':'這回合花費',onclick:()=>feeBox(g,m)},'＄'));
     if(m.role==='assistant')tools.append(ic('copy',()=>copyText(m.content.replace(/\*\*([^\n]+?)\*\*/g,'$1')),'複製','sm'));
     tools.append(ic('edit',()=>editMsg(g,i),'編輯','sm'));
     if(busy)tools.style.visibility='hidden'; /* 生成中只是藏起來，版面高度不能變 */
@@ -483,6 +512,7 @@ async function generate(g){
   const director=(g.director||'').trim()||old?.dir||'';
   const add=m=>{if(director)m.dir=director;if(old){const v=old.vers||[{content:old.content,model:old.model,...fee(old)}];m.vers=[...v,{content:m.content,model:m.model,...fee(m)}].slice(-5);m.vi=m.vers.length-1;g.msgs.pop()}g.msgs.push(m)};
   const ac=busy=new AbortController();chat(g);save();
+  const parts=sizes(g,history);
   const main=app.querySelector('main'),was=main.scrollTop;
   if(old){const a=main.querySelectorAll('.msg.ai');a[a.length-1].parentElement.remove()}
   const live=el('div',{class:'msg ai'},'…');main.querySelector('.spacer').before(live);
@@ -494,7 +524,7 @@ async function generate(g){
     const r=await call({model,messages:build(g,history,director),max_tokens:Math.max(4000,g.maxLen*3)},ac.signal,t=>{partial=t;live.replaceChildren();rich(live,t,false);main.onscroll()});
     if(!r.text.trim())throw new Error('模型沒有回任何內容，換個模型試試');
     if(r.use)S.use=r.use;
-    add({role:'assistant',content:r.text,model:shortName(model),...(r.use?{usd:r.cost,tin:r.use.p,tout:r.use.c}:{})});g.director='';spend(g,model,r.cost,true);
+    add({role:'assistant',content:r.text,model:shortName(model),...(r.use?{usd:r.cost,tin:r.use.p,tout:r.use.c,parts}:{})});g.director='';spend(g,model,r.cost,true);
     if(r.finish==='length')toast('回覆被長度上限截斷了');
   }catch(e){
     if(e.name==='AbortError'){if(partial)add({role:'assistant',content:partial,model:shortName(model)})}
