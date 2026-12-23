@@ -153,6 +153,29 @@ button.sw.on::after{transform:translateX(20px)}
 button.sw:active{transform:none}
 header button.dot{position:relative}
 header button.dot::after{content:'';position:absolute;top:1px;right:1px;width:9px;height:9px;border-radius:50%;background:var(--acc);border:2px solid var(--bg)}
+/* 小光球 */
+.pet{position:absolute;left:10px;top:-58px;width:48px;height:48px;z-index:3;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer;animation:float 3s ease-in-out infinite}
+.pet i{display:block;position:relative;width:40px;height:40px;margin:4px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ffd98a 35%,#d9913a 80%);box-shadow:0 0 14px 3px rgba(217,145,58,.55);pointer-events:none}
+.pet i::before,.pet i::after{content:'';position:absolute;top:15px;width:5px;height:8px;border-radius:50%;background:#2a1a06}
+.pet i::before{left:11px}
+.pet i::after{right:11px;height:4px;top:18px}
+.pet u{position:absolute;left:19px;top:31px;width:12px;height:6px;border-bottom:2px solid #2a1a06;border-radius:0 0 10px 6px;transform:rotate(-8deg);pointer-events:none}
+.pet.hop i,.pet.hop u{animation:hop .4s ease}
+.pet.think i{animation:think .8s ease-in-out infinite}
+.pet-say{position:absolute;left:12px;right:60px;bottom:calc(100% + 66px);z-index:4;background:#2c2c31;border:1px solid var(--acc);border-radius:16px 16px 16px 4px;padding:10px 14px;font-size:14px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:30dvh;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.45);animation:pop .16s ease-out}
+.pet-box{position:absolute;left:8px;right:8px;bottom:calc(100% + 66px);z-index:5;display:flex;flex-direction:column;max-height:42dvh;background:#232327;border:1px solid var(--line2);border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.55);animation:pop .16s ease-out}
+.pet-box .h{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.pet-box .h b{flex:1}
+.pet-log{overflow-y:auto;padding:10px;font-size:14px;line-height:1.6;min-height:60px}
+.pet-log div{white-space:pre-wrap;word-break:break-word;border-radius:12px;padding:7px 11px;margin-bottom:8px;background:#2f2f35}
+.pet-log div.u{background:#8d5a68;margin-left:36px}
+.pet-log div.hint{background:none;padding:0}
+.pet-in{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}
+.pet-in input{flex:1;min-width:0;padding:7px 12px}
+@keyframes float{50%{transform:translateY(-6px)}}
+@keyframes hop{30%{transform:translateY(-9px) scale(1.12)}60%{transform:scale(.92)}}
+@keyframes think{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.pet,.pet i{animation:none!important}}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 </style>
 </head>
@@ -326,11 +349,81 @@ function chat(g){
   const main=app.querySelector('main'),sp=el('div',{class:'spacer'});main.append(sp);main.dataset.g=g.id;
   const end=()=>Math.max(0,sp.offsetTop+12-main.clientHeight);
   const down=ic('down',()=>main.scrollTo({top:end(),behavior:'smooth'}),'跳到最新','down');app.querySelector('footer').append(down);
+  petMount(g,app.querySelector('footer'));
   main.onscroll=()=>{down.hidden=main.scrollTop>=end()-40};
   const ai=main.querySelectorAll('.msg.ai');
   hold(main,saved??(ai.length?Math.max(0,ai[ai.length-1].offsetTop-12):0));
 }
 function ready(){if(busy)return false;if(rebuilding){toast('記憶簿重建中，等它做完');return false}if(!getKey()){toast('還沒填金鑰');settings();return false}if(!S.cfg.model){toast('先選模型');return false}return true}
+
+/* 小光球：點兩下吐槽、長按開助手。對話只放在記憶體，不進故事、不進存檔 */
+const pet={key:'',log:[],open:false,busy:false,say:null,box:null,btn:null,timer:0};
+const petId=g=>g.id+'|'+(g.cur||'');
+const petModel=()=>S.cfg.petModel||S.cfg.sumModel||S.cfg.model;
+function petReset(){clearTimeout(pet.timer);pet.say?.remove();pet.box?.remove();Object.assign(pet,{key:'',log:[],open:false,say:null,box:null})}
+/* 最近 3 輪劇情；助手另外帶人物卡，才答得出「這是誰」 */
+function petContext(g,withPeople){
+  const recent=g.msgs.slice(-6).map(m=>(m.role==='user'?'【玩家】':'【劇情】')+m.content.slice(-1500)).join('\n\n');
+  const people=withPeople?normMem(g.mem).people.map(p=>`${p.n}：${pflat(p).replace(/\n/g,'；')}`).join('\n').slice(0,3000):'';
+  return (people?`人物卡：\n${people}\n\n`:'')+`最近劇情：\n${recent||'（還沒開始）'}`;
+}
+async function petAsk(g,messages,max){
+  if(!getKey()){toast('還沒填金鑰');return null}
+  if(!petModel()){toast('先選模型');return null}
+  const key=pet.key,model=petModel(),ac=new AbortController(),tm=setTimeout(()=>ac.abort(),60000);
+  pet.busy=true;pet.btn?.classList.add('think');
+  try{
+    const r=await call({model,messages,max_tokens:max},ac.signal);
+    spend(g,model,r.cost,false);await save();
+    if(!r.text.trim())throw new Error('小光球沒回話，換個模型試試');
+    return key===pet.key?r.text.trim():null;
+  }catch(e){toast(e.name==='AbortError'?'小光球想太久了，再試一次':e.message);return null}
+  finally{clearTimeout(tm);pet.busy=false;pet.btn?.classList.remove('think')}
+}
+const PET='你是「小光球」，飄在文字冒險遊戲旁邊的小精靈，嘴有點賤但沒有惡意。用繁體中文。你不是主持人，不續寫劇情，也不替玩家做決定。';
+async function petRoast(g){
+  if(pet.busy)return;
+  pet.say?.remove();pet.say=null;
+  const t=await petAsk(g,[{role:'system',content:PET+'現在針對最近劇情吐槽一句，50 字以內，直接講，不要加引號或開場白。'},{role:'user',content:petContext(g,false)}],2000);
+  if(!t||!pet.btn?.isConnected||pet.open)return;
+  const b=el('div',{class:'pet-say',onclick:()=>{b.remove();pet.say=null}});b.textContent=t;pet.say=b;pet.btn.parentElement.append(b);
+  clearTimeout(pet.timer);pet.timer=setTimeout(()=>{b.remove();if(pet.say===b)pet.say=null},12000);
+}
+function petBox(g){
+  const log=el('div',{class:'pet-log'});
+  const draw=()=>{log.replaceChildren(...(pet.log.length?pet.log.map(m=>el('div',{class:m.role==='user'?'u':''},m.content)):[el('div',{class:'hint'},'問劇情、問人物、要建議都行。這裡的話不會寫進故事。')]),...(pet.busy?[el('div',{class:'hint'},'想一下…')]:[]));log.scrollTop=log.scrollHeight};
+  const q=el('input',{type:'text',placeholder:'問小光球',enterkeyhint:'send'});
+  const go=async()=>{
+    const v=q.value.trim();if(!v||pet.busy)return;
+    const mine={role:'user',content:v};pet.log.push(mine);q.value='';
+    const p=petAsk(g,[{role:'system',content:PET+'玩家在問你問題或要建議，回答要有用、簡短。資料裡沒有的就說不知道，不要編。\n\n'+petContext(g,true)},...pet.log.slice(-8)],4000);draw();
+    const t=await p;
+    if(t)pet.log.push({role:'assistant',content:t});else{const i=pet.log.indexOf(mine);if(i>=0){pet.log.splice(i,1);q.value=q.value||v}}
+    draw();
+  };
+  q.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)go()};
+  const model=btn(shortName(petModel())||'選模型',()=>picker('petModel',()=>chat(g)),'tx');
+  const box=el('div',{class:'pet-box'},el('div',{class:'h'},el('b',{},'小光球'),model,ic('x',()=>{pet.open=false;box.remove()},'關閉','sm')),log,el('div',{class:'pet-in'},q,ic('send',go,'送出','send')));
+  box.draw=()=>{model.textContent=shortName(petModel())||'選模型';draw()};
+  return box;
+}
+function petMount(g,foot){
+  if(pet.key!==petId(g)){petReset();pet.key=petId(g)}
+  const b=el('div',{class:'pet'+(pet.busy?' think':''),role:'button','aria-label':'小光球：點兩下吐槽，長按問問題'},el('i'),el('u'));
+  let t=0,long=false,last=0,x=0,y=0,down=false;
+  const openBox=()=>{long=true;last=0;pet.say?.remove();pet.say=null;pet.open=true;pet.box=pet.box||petBox(g);foot.append(pet.box);pet.box.draw()};
+  const cancel=()=>{clearTimeout(t);down=false};
+  b.onpointerdown=e=>{e.preventDefault();down=true;long=false;x=e.clientX;y=e.clientY;clearTimeout(t);t=setTimeout(openBox,500)};
+  b.onpointermove=e=>{if(down&&Math.hypot(e.clientX-x,e.clientY-y)>12)cancel()};
+  b.onpointercancel=b.onpointerleave=cancel;
+  b.onpointerup=()=>{if(!down)return;cancel();if(long)return;
+    b.classList.remove('hop');void b.offsetWidth;b.classList.add('hop');
+    const now=Date.now();if(now-last<350){last=0;if(!pet.open)petRoast(g)}else last=now};
+  b.oncontextmenu=b.ondblclick=e=>e.preventDefault();
+  pet.btn=b;foot.append(b);
+  if(pet.say)foot.append(pet.say);
+  if(pet.open&&pet.box){foot.append(pet.box);pet.box.draw()}
+}
 
 /* 組合每回合要送出的內容 */
 function memText(m){m=normMem(m);const t=[];
@@ -886,7 +979,7 @@ const when=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',
 const busyNow=()=>{if(busy){toast('等回覆完再操作');return true}return false};
 const askName=def=>{const v=window.prompt('幫這個紀錄取名',def);return v===null?null:v.trim()||def};
 
-async function fresh(g){Object.assign(g,{msgs:[],done:0,mem:blankMem(),hist:[],pending:null,holdTo:0,cur:null,stash:null,draft:'',notes:'',director:''});open_(g);await save();chat(g)}
+async function fresh(g){petReset();Object.assign(g,{msgs:[],done:0,mem:blankMem(),hist:[],pending:null,holdTo:0,cur:null,stash:null,draft:'',notes:'',director:''});open_(g);await save();chat(g)}
 /* 沒存的那一局暫留一份，開新局前先問 */
 function play(g){
   if(busyNow())return;
@@ -935,7 +1028,7 @@ function usable(m){const out=m.architecture?.output_modalities;return m.created*
 function price(m){const u=S.use||{p:8000,c:800};return(+m.pricing.prompt*u.p+ +m.pricing.completion*u.c)*S.cfg.rate}
 async function picker(which,back){
   S.cfg.fav=S.cfg.fav||[];S.cfg.notes=S.cfg.notes||{};
-  const main=el('div',{},'讀取中…');screen(which==='model'?'選擇模型':'彙總用模型',back,[],[main]);
+  const main=el('div',{},'讀取中…');screen(which==='model'?'選擇模型':which==='petModel'?'小光球用模型':'彙總用模型',back,[],[main]);
   try{await getModels()}catch(e){main.textContent=e.message;return}
   const q=input('','search','搜尋模型，例如 claude、gemini');const list=el('div');let all=false;
   const card=m=>{const fav=S.cfg.fav.includes(m.id),note=S.cfg.notes[m.id];
@@ -1005,13 +1098,13 @@ function spending(keepTop){
       const t=turns(a),pc=sum(a)/total*100;
       const row=el('div',{class:'lrow',onclick:()=>{det.hidden=!det.hidden;row.classList.toggle('open',!det.hidden)}},
         el('div',{class:'top'},el('b',{class:'grow clip'},name(a[a.length-1])),el('b',{},nt(sum(a))),chev),
-        el('div',{class:'hint'},`${Math.round(pc)}% · `+(t?`${t} 回，每回合 ${nt(chatSum(a)/t)}`:'只有彙總')),
+        el('div',{class:'hint'},`${Math.round(pc)}% · `+(t?`${t} 回，每回合 ${nt(chatSum(a)/t)}`:'只有彙總或小光球')),
         el('div',{class:'bar'},el('i',{style:`width:${pc}%`})),det);
       return row}))]};
 
   screen('花費紀錄',settings,[],[seg,hero,budget,chart,
     ...breakdown('各遊戲','gid',e=>e.game,'model',e=>shortName(e.model)),...breakdown('各模型','model',e=>shortName(e.model),'gid',e=>e.game),
-    el('div',{class:'hint sec'},all.length?'點一列可以展開細項。總額包含自動彙總記憶的花費；台幣按設定的匯率換算，不含儲值手續費。':'還沒有紀錄，玩一回合就會出現。')]);
+    el('div',{class:'hint sec'},all.length?'點一列可以展開細項。總額包含自動彙總記憶和小光球的花費；台幣按設定的匯率換算，不含儲值手續費。':'還沒有紀錄，玩一回合就會出現。')]);
   if(keepTop)app.querySelector('main').scrollTop=top0;
 }
 
